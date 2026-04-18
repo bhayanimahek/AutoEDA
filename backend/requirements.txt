@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+python-multipart
+pandas
+numpy
+openpyxl
+phik
+pyod
+scipy
+statsmodels
+scikit-learn
+anthropic
+python-dotenv
+python-dateutil
