@@ -317,8 +317,8 @@ const Outliers = ({ edaData }) => {
         >
           <h3 className="text-lg font-semibold text-white mb-4">Multivariate Outlier Detection</h3>
 
-          <div className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
+          <div style={{ width: '100%', minWidth: 0, minHeight: 0 }}>
+            <ResponsiveContainer width="100%" height={320}>
               <ScatterChart margin={{ top: 10, right: 20, bottom: 20, left: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis
@@ -443,7 +443,7 @@ const Outliers = ({ edaData }) => {
                     )}
 
                     {miniHistData.length > 0 && (
-                      <div className="h-24">
+                      <div style={{ width: '100%', minWidth: 0, minHeight: 0 }}>
                         <ResponsiveContainer width="100%" height={100}>
                           <BarChart data={miniHistData} margin={{ top: 2, right: 0, bottom: 2, left: 0 }}>
                             <Tooltip
@@ -494,8 +494,8 @@ const Outliers = ({ edaData }) => {
         >
           <h3 className="text-lg font-semibold text-white mb-4">Anomaly Score Distribution</h3>
 
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+          <div style={{ width: '100%', minWidth: 0, minHeight: 0 }}>
+            <ResponsiveContainer width="100%" height={288}>
               <BarChart data={histogramData} margin={{ top: 10, right: 10, bottom: 40, left: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="bin" tick={{ fill: '#94a3b8', fontSize: 9 }} angle={-35} textAnchor="end" interval="preserveStartEnd" />

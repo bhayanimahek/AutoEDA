@@ -10,9 +10,190 @@ import {
   Tooltip,
   Cell,
 } from 'recharts';
-import { CheckCircle, AlertTriangle } from 'lucide-react';
+import { CheckCircle } from 'lucide-react';
+
+function MissingHeatmap({ heatmapData }) {
+  if (!heatmapData || !heatmapData.data || heatmapData.data.length === 0) {
+    return (
+      <div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>
+        No missing values to display in heatmap
+      </div>
+    );
+  }
+
+  const columns = heatmapData.columns || [];
+  const data = heatmapData.data || [];
+
+  const MAX_ROWS = 50;
+  const MAX_COLS = 30;
+  const displayData = data.slice(0, MAX_ROWS);
+  const displayCols = columns.slice(0, MAX_COLS);
+
+  const colMissingPct = displayCols.map((_, ci) => {
+    const missing = displayData.filter((row) => row[ci] === 1).length;
+    return Math.round((missing / displayData.length) * 100);
+  });
+
+  const CELL_W = Math.max(18, Math.min(36, Math.floor(900 / Math.max(1, displayCols.length))));
+  const CELL_H = Math.max(6, Math.min(12, Math.floor(400 / Math.max(1, displayData.length))));
+  const LABEL_W = 140;
+
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 24, marginBottom: 16, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ width: 24, height: 14, background: '#1e3a5f', border: '1px solid #334155', borderRadius: 2 }} />
+          <span style={{ color: '#94a3b8', fontSize: 12 }}>Present</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ width: 24, height: 14, background: '#ef4444', borderRadius: 2 }} />
+          <span style={{ color: '#94a3b8', fontSize: 12 }}>Missing</span>
+        </div>
+        <span style={{ color: '#64748b', fontSize: 11 }}>
+          Showing {displayData.length} rows x {displayCols.length} columns
+          {data.length > MAX_ROWS ? ` (of ${data.length} rows)` : ''}
+        </span>
+      </div>
+
+      <div
+        style={{
+          background: '#1e293b',
+          border: '1px solid #334155',
+          borderRadius: 8,
+          padding: '10px 16px',
+          marginBottom: 16,
+          fontSize: 12,
+          color: '#94a3b8',
+        }}
+      >
+        <strong style={{ color: '#e2e8f0' }}>How to read:</strong> Each row = one dataset row.
+        Each column = one feature. <span style={{ color: '#ef4444' }}>Red cell</span> = value is
+        missing. <span style={{ color: '#3b82f6' }}>Dark cell</span> = value is present.
+        Columns with many red cells have high missingness.
+      </div>
+
+      <div style={{ overflowX: 'auto', overflowY: 'hidden' }}>
+        <div style={{ display: 'flex', minWidth: LABEL_W + displayCols.length * CELL_W }}>
+          <div style={{ width: LABEL_W, flexShrink: 0 }}>
+            <div style={{ height: 52 }} />
+            {displayData.map((_, ri) => (
+              <div
+                key={ri}
+                style={{
+                  height: CELL_H,
+                  display: 'flex',
+                  alignItems: 'center',
+                  color: ri % 10 === 0 ? '#64748b' : 'transparent',
+                  fontSize: 10,
+                  paddingRight: 6,
+                  justifyContent: 'flex-end',
+                }}
+              >
+                Row {ri + 1}
+              </div>
+            ))}
+          </div>
+
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', height: 52, alignItems: 'flex-end', paddingBottom: 4 }}>
+              {displayCols.map((col, ci) => (
+                <div
+                  key={ci}
+                  title={col}
+                  style={{
+                    width: CELL_W,
+                    flexShrink: 0,
+                    textAlign: 'center',
+                    writingMode: 'vertical-rl',
+                    textOrientation: 'mixed',
+                    transform: 'rotate(180deg)',
+                    fontSize: 9,
+                    color: '#94a3b8',
+                    overflow: 'hidden',
+                    maxHeight: 48,
+                  }}
+                >
+                  {col.length > 12 ? `${col.slice(0, 12)}...` : col}
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', marginBottom: 2 }}>
+              {displayCols.map((col, ci) => (
+                <div
+                  key={ci}
+                  title={`${col}: ${colMissingPct[ci]}% missing`}
+                  style={{
+                    width: CELL_W,
+                    flexShrink: 0,
+                    height: 6,
+                    borderRadius: 1,
+                    background: colMissingPct[ci] > 40 ? '#ef4444'
+                      : colMissingPct[ci] > 20 ? '#f97316'
+                        : colMissingPct[ci] > 5 ? '#eab308'
+                          : colMissingPct[ci] > 0 ? '#3b82f6' : '#1e3a5f',
+                    opacity: 0.8,
+                  }}
+                />
+              ))}
+            </div>
+
+            {displayData.map((row, ri) => (
+              <div key={ri} style={{ display: 'flex' }}>
+                {displayCols.map((col, ci) => {
+                  const isMissing = row[ci] === 1 || row[ci] === true;
+                  return (
+                    <div
+                      key={ci}
+                      title={`Row ${ri + 1}, ${col}: ${isMissing ? 'MISSING' : 'present'}`}
+                      style={{
+                        width: CELL_W,
+                        height: CELL_H,
+                        flexShrink: 0,
+                        background: isMissing ? '#ef4444' : '#1e3a5f',
+                        borderRight: '1px solid #0f172a',
+                        borderBottom: '1px solid #0f172a',
+                        opacity: isMissing ? 0.9 : 0.7,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ marginTop: 16 }}>
+        <p style={{ color: '#64748b', fontSize: 11, marginBottom: 8 }}>
+          Column missing % (color bar above columns):
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {displayCols.map((col, ci) => colMissingPct[ci] > 0 ? (
+            <div
+              key={ci}
+              style={{
+                background: '#1e293b',
+                borderRadius: 6,
+                padding: '4px 10px',
+                border: `1px solid ${colMissingPct[ci] > 40 ? '#ef4444' : colMissingPct[ci] > 20 ? '#f97316' : '#eab308'}`,
+                fontSize: 11,
+              }}
+            >
+              <span style={{ color: '#e2e8f0' }}>{col}</span>
+              <span style={{ color: '#ef4444', marginLeft: 6, fontWeight: 600 }}>
+                {colMissingPct[ci]}%
+              </span>
+            </div>
+          ) : null)}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const MissingValues = ({ edaData }) => {
+  const data = edaData || {};
   const missing = edaData?.missing || {};
   const overviewColumns = edaData?.overview?.columns || [];
   const [expandedRows, setExpandedRows] = React.useState({});
@@ -79,30 +260,6 @@ const MissingValues = ({ edaData }) => {
       return { bucket: `${num} missing`, rows: Number(value) || 0 };
     });
   }, [missing.pattern_counts]);
-
-  const heatmapData = useMemo(() => {
-    const rawRows = Array.isArray(missing?.heatmap?.data) ? missing.heatmap.data : [];
-    const columns = Array.isArray(missing?.heatmap?.columns) ? missing.heatmap.columns : [];
-
-    if (rawRows.length === 0 || columns.length === 0) return [];
-
-    const rowLimit = Math.min(rawRows.length, 40);
-    const colLimit = Math.min(columns.length, 24);
-
-    const output = [];
-    for (let rowIndex = 0; rowIndex < rowLimit; rowIndex += 1) {
-      for (let colIndex = 0; colIndex < colLimit; colIndex += 1) {
-        const value = Number(rawRows[rowIndex]?.[colIndex]) || 0;
-        output.push({
-          row: rowIndex,
-          col: colIndex,
-          value,
-          colName: columns[colIndex],
-        });
-      }
-    }
-    return output;
-  }, [missing.heatmap]);
 
   const getBarColor = (pct) => {
     if (pct < 5) return '#10b981';
@@ -222,8 +379,8 @@ const MissingValues = ({ edaData }) => {
         {/* Bar Chart */}
         {topPerColumnData.length > 0 ? (
           <div className="mb-6 overflow-auto">
-            <div style={{ height: perColumnChartHeight }}>
-              <ResponsiveContainer width="100%" height="100%">
+            <div style={{ width: '100%', minWidth: 0, minHeight: 0 }}>
+              <ResponsiveContainer width="100%" height={perColumnChartHeight}>
                 <BarChart
                   data={topPerColumnData}
                   layout="vertical"
@@ -347,8 +504,8 @@ const MissingValues = ({ edaData }) => {
         <h3 className="text-lg font-semibold text-white mb-4">Missing Pattern Distribution</h3>
 
         {patternData.length > 0 ? (
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
+          <div style={{ width: '100%', minWidth: 0, minHeight: 0 }}>
+            <ResponsiveContainer width="100%" height={288}>
               <BarChart data={patternData} margin={{ top: 10, right: 20, left: 0, bottom: 30 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
                 <XAxis dataKey="bucket" tick={{ fill: '#94a3b8', fontSize: 11 }} angle={-20} textAnchor="end" />
@@ -377,56 +534,15 @@ const MissingValues = ({ edaData }) => {
       </motion.div>
 
       {/* Section 4: Missing Heatmap */}
-      {heatmapData.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.4 }}
-          className="bg-slate-800 rounded-lg p-6"
-        >
-          <h3 className="text-lg font-semibold text-white mb-4">Missing Values Heatmap (Sample)</h3>
-
-          <div className="h-96">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={heatmapData} margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                <XAxis dataKey="col" tick={{ fill: '#94a3b8', fontSize: 9 }} />
-                <YAxis tick={{ fill: '#94a3b8', fontSize: 9 }} />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const d = payload[0].payload;
-                    return (
-                      <div className="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-xs text-slate-200">
-                        <p>Row: {d.row}</p>
-                        <p>Column: {d.colName}</p>
-                        <p>Status: {d.value ? 'Missing' : 'Present'}</p>
-                      </div>
-                    );
-                  }}
-                />
-                <Bar dataKey="value" name="Missing Marker">
-                  {heatmapData.map((entry, idx) => (
-                    <Cell key={idx} fill={entry.value ? '#ef4444' : '#1e293b'} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="mt-4 text-sm text-gray-400">
-            <p>Red bars indicate missing entries in sampled row/column cells.</p>
-            <p>Showing up to first 40 rows and 24 columns for readability.</p>
-          </div>
-        </motion.div>
-      )}
-
-      {heatmapData.length === 0 && (
-        <div className="bg-slate-800 rounded-lg p-4 border border-slate-700 text-slate-400 text-sm flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 mt-0.5 text-amber-400" />
-          Heatmap preview unavailable for this dataset.
-        </div>
-      )}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.4 }}
+        className="bg-slate-800 rounded-lg p-6"
+      >
+        <h3 className="text-lg font-semibold text-white mb-4">Missing Values Heatmap (Sample)</h3>
+        <MissingHeatmap heatmapData={data.missing?.heatmap} />
+      </motion.div>
     </div>
   );
 };

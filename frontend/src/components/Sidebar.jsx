@@ -1,5 +1,4 @@
-import React, { useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+﻿import React, { useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 
 function DownloadMenu({ jobId }) {
@@ -58,7 +57,7 @@ function DownloadMenu({ jobId }) {
           fontWeight: 600,
         }}
       >
-        ⬇ Download Report
+        Download Report
       </button>
       {open && (
         <div
@@ -88,7 +87,7 @@ function DownloadMenu({ jobId }) {
               borderBottom: '1px solid #334155',
             }}
           >
-            📄 Download as Markdown (.md)
+            Download as Markdown (.md)
           </button>
           <button
             type="button"
@@ -103,7 +102,7 @@ function DownloadMenu({ jobId }) {
               textAlign: 'left',
             }}
           >
-            📋 Download as PDF
+            Download as PDF
           </button>
         </div>
       )}
@@ -120,22 +119,63 @@ const Sidebar = ({
   jobId,
   style = {},
 }) => {
-  const navItems = useMemo(() => ([
-    { id: 'overview', label: 'Overview', icon: '📊', requiredSection: 'overview' },
-    { id: 'missing', label: 'Missing Values', icon: '❓', requiredSection: 'missing' },
-    { id: 'validity', label: 'Data Validity', icon: '✅', requiredSection: 'validity' },
-    { id: 'univariate', label: 'Univariate Analysis', icon: '📈', requiredSection: 'univariate' },
-    { id: 'multivariate', label: 'Correlations', icon: '🔗', requiredSection: 'correlations' },
-    { id: 'outliers', label: 'Outliers', icon: '🎯', requiredSection: 'outliers' },
-  ]), []);
+  const missingColCount = Object.keys(edaData?.missing?.per_column || {}).length;
+  const validityIssues = Number(edaData?.validity?.summary?.total || 0);
+  const outlierCount = Number(edaData?.outliers?.outlier_count || 0);
 
-  const getBadgeCount = (itemId) => {
-    if (!edaData) return null;
-    if (itemId === 'missing') return Object.keys(edaData.missing?.per_column || {}).length;
-    if (itemId === 'validity') return edaData.validity?.summary?.total || 0;
-    if (itemId === 'outliers') return edaData.outliers?.outlier_count || 0;
-    return null;
-  };
+  const navItems = useMemo(() => ([
+    { id: 'overview', sectionKey: 'overview', label: 'Overview', icon: '\u{1F4CA}', always: true },
+    { id: 'missing', sectionKey: 'missing', label: 'Missing Values', icon: '\u2753', badge: missingColCount },
+    { id: 'validity', sectionKey: 'validity', label: 'Data Validity', icon: '\u2705', badge: validityIssues },
+    { id: 'univariate', sectionKey: 'univariate', label: 'Univariate Analysis', icon: '\u{1F4C8}', always: true },
+    { id: 'multivariate', sectionKey: 'correlations', label: 'Correlations', icon: '\u{1F517}', always: true },
+    { id: 'outliers', sectionKey: 'outliers', label: 'Outliers', icon: '\u{1F3AF}', badge: outlierCount },
+  ]), [missingColCount, validityIssues, outlierCount]);
+
+  function SidebarItem({ item }) {
+    const sectionLoaded = !!edaData?.[item.sectionKey] || loadedSections.includes(item.sectionKey);
+
+    return (
+      <button
+        type="button"
+        onClick={() => setActiveTab(item.id)}
+        style={{
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          padding: '10px 16px',
+          border: 'none',
+          borderRadius: 8,
+          cursor: 'pointer',
+          background: activeTab === item.id ? '#1e3a5f' : 'transparent',
+          borderLeft: activeTab === item.id ? '3px solid #3b82f6' : '3px solid transparent',
+          color: activeTab === item.id ? '#e2e8f0' : '#94a3b8',
+          transition: 'all 0.15s',
+        }}
+      >
+        <span style={{ fontSize: 16 }}>{item.icon}</span>
+        <span style={{ flex: 1, textAlign: 'left', fontSize: 14 }}>{item.label}</span>
+        {!sectionLoaded && edaData && (
+          <span style={{ fontSize: 10, color: '#64748b' }}>{'\u23F3'}</span>
+        )}
+        {item.badge > 0 && sectionLoaded && (
+          <span
+            style={{
+              background: item.id === 'outliers' ? '#7c3aed' : '#dc2626',
+              color: 'white',
+              borderRadius: 12,
+              padding: '1px 7px',
+              fontSize: 11,
+              fontWeight: 600,
+            }}
+          >
+            {item.badge}
+          </span>
+        )}
+      </button>
+    );
+  }
 
   return (
     <div
@@ -164,7 +204,7 @@ const Sidebar = ({
             </div>
             {edaData.overview?.shape && (
               <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
-                {Number(edaData.overview.shape[0] || 0).toLocaleString()} × {edaData.overview.shape[1]} rows
+                {Number(edaData.overview.shape[0] || 0).toLocaleString()} x {edaData.overview.shape[1]} rows
               </div>
             )}
           </div>
@@ -192,41 +232,11 @@ const Sidebar = ({
 
       <nav style={{ flex: 1, padding: 12 }}>
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {navItems.map((item) => {
-            const isLoaded = loadedSections.includes(item.requiredSection);
-            const isActive = activeTab === item.id;
-            const badgeCount = getBadgeCount(item.id);
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => isLoaded && setActiveTab(item.id)}
-                  disabled={!isLoaded}
-                  style={{
-                    width: '100%',
-                    border: isActive ? '1px solid #3b82f6' : '1px solid transparent',
-                    borderLeft: isActive ? '4px solid #3b82f6' : '4px solid transparent',
-                    borderRadius: 8,
-                    padding: '10px 10px',
-                    cursor: isLoaded ? 'pointer' : 'not-allowed',
-                    background: isActive ? '#0f172a' : 'transparent',
-                    color: isLoaded ? '#e2e8f0' : '#64748b',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {isLoaded ? <span>{item.icon}</span> : <Loader2 size={14} className="animate-spin" />}
-                    <span style={{ fontSize: 14 }}>{item.label}</span>
-                  </span>
-                  {badgeCount && badgeCount > 0 && isLoaded ? (
-                    <span style={{ fontSize: 11, background: '#334155', borderRadius: 999, padding: '2px 8px' }}>{badgeCount}</span>
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
+          {navItems.map((item) => (
+            <li key={item.id}>
+              <SidebarItem item={item} />
+            </li>
+          ))}
         </ul>
       </nav>
     </div>
@@ -234,3 +244,4 @@ const Sidebar = ({
 };
 
 export default Sidebar;
+

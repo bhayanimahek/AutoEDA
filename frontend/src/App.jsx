@@ -33,13 +33,6 @@ function App() {
     stopPolling();
 
     const seenSections = new Set();
-    let consecutiveFailures = 0;
-
-    const stopPollingWithFailure = (message) => {
-      stopPolling();
-      setJobStatus('failed');
-      toast.error(message);
-    };
 
     const pollStatus = async () => {
       try {
@@ -48,11 +41,11 @@ function App() {
 
         if (!response.ok) {
           const detail = data?.detail || `Status check failed with HTTP ${response.status}`;
-          stopPollingWithFailure(detail);
-          return;
+          const err = new Error(detail);
+          err.response = { status: response.status };
+          throw err;
         }
 
-        consecutiveFailures = 0;
         setProgress(Number(data.progress || 0));
 
         if (data.sections) {
@@ -75,11 +68,23 @@ function App() {
           setJobStatus(data.status === 'failed' ? 'failed' : 'complete');
           if (data.status === 'failed') toast.error(`Analysis failed: ${data.error || 'Unknown error'}`);
         }
-      } catch {
-        consecutiveFailures += 1;
-        if (consecutiveFailures >= 5) {
-          stopPollingWithFailure('Unable to reach backend after multiple retries.');
+      } catch (err) {
+        if (err.response?.status === 404) {
+          // Job lost — server restarted
+          clearInterval(pollingRef.current);
+          pollingRef.current = null;
+          setJobStatus('idle');
+          setEdaData({});
+          setJobId(null);
+          setProgress(0);
+          setLoadedSections([]);
+          toast.error(
+            'Server restarted — job lost. Please upload your file again.',
+            { duration: 5000 }
+          );
         }
+        // Network errors: just log, keep polling
+        console.warn('Poll error:', err.message);
       }
     };
 
@@ -109,7 +114,10 @@ function App() {
 
   useEffect(() => {
     return () => {
-      stopPolling();
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+        pollingRef.current = null;
+      }
     };
   }, []);
 
