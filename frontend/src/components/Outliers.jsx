@@ -206,7 +206,7 @@ const Outliers = ({ edaData }) => {
 
   if (hasOutlierError) {
     return (
-      <div className="p-6 min-h-full bg-slate-900">
+      <div className="p-6 min-h-full bg-slate-900" style={{ padding: 24, minWidth: 0, width: '100%' }}>
         <div className="flex items-center justify-center min-h-full">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -228,7 +228,7 @@ const Outliers = ({ edaData }) => {
   }
 
   return (
-    <div className="p-6 min-h-full space-y-6 bg-slate-900">
+    <div className="p-6 min-h-full space-y-6 bg-slate-900" style={{ padding: 24, minWidth: 0, width: '100%' }}>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -539,8 +539,8 @@ const Outliers = ({ edaData }) => {
         >
           <h3 className="text-lg font-semibold text-white mb-4">Top 10 Most Anomalous Rows</h3>
 
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-700">
+          <div className="overflow-x-auto" style={{ overflowX: 'auto', width: '100%' }}>
+            <table className="min-w-full divide-y divide-slate-700" style={{ width: '100%', tableLayout: 'auto' }}>
               <thead className="bg-slate-700">
                 {table.getHeaderGroups().map((headerGroup) => (
                   <tr key={headerGroup.id}>

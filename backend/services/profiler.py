@@ -152,6 +152,34 @@ def profile_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
                     column_profile[key] = value
             
             column_profiles.append(column_profile)
+
+        sample = df.head(8).copy()
+        for col in sample.columns:
+            sample[col] = sample[col].astype(str).replace('nan', '').replace('None', '').replace('<NA>', '')
+
+        numeric_cols = df.select_dtypes(include='number').columns.tolist()
+        describe_dict = {}
+        if numeric_cols:
+            desc = df[numeric_cols].describe().round(4)
+            describe_dict = desc.to_dict()
+
+        info_rows = []
+        type_map = {c["name"]: c.get("classified_type", "unknown") for c in column_profiles}
+        for col in df.columns:
+            non_null = int(df[col].notna().sum())
+            info_rows.append({
+                "column": col,
+                "non_null_count": non_null,
+                "null_count": int(len(df) - non_null),
+                "null_pct": round(((len(df) - non_null) / len(df) * 100), 2) if len(df) > 0 else 0.0,
+                "dtype": str(df[col].dtype),
+                "unique_count": int(df[col].nunique()),
+                "sample_values": [str(x) for x in df[col].dropna().head(3).tolist()],
+                "classified_type": type_map.get(col, "unknown"),
+            })
+
+        dup_count = int(df.duplicated().sum())
+        dup_rows = df[df.duplicated(keep=False)].head(5).astype(str).to_dict(orient='records') if dup_count > 0 else []
         
         profile = {
             "shape": [rows, cols],
@@ -160,8 +188,12 @@ def profile_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             "total_missing": int(total_missing),
             "total_missing_pct": float(total_missing_pct),
             "columns": column_profiles,
-            "sample_rows": df.head(5).fillna("").astype(str).to_dict(orient="records"),
-            "column_names": df.columns.tolist()
+            "sample_rows": sample.to_dict(orient='records'),
+            "column_names": df.columns.tolist(),
+            "describe": describe_dict,
+            "info_rows": info_rows,
+            "duplicate_count": dup_count,
+            "duplicate_sample": dup_rows
         }
         
         return make_json_serializable(profile)
@@ -177,5 +209,9 @@ def profile_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             "columns": [],
             "sample_rows": [],
             "column_names": [],
+            "describe": {},
+            "info_rows": [],
+            "duplicate_count": 0,
+            "duplicate_sample": [],
             "error": str(e)
         }

@@ -1,613 +1,219 @@
-import React, { useState, useMemo } from 'react';
-import { motion } from 'framer-motion';
-import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  getFilteredRowModel,
-  flexRender,
-} from '@tanstack/react-table';
-import {
-  Database,
-  Columns,
-  Copy,
-  HardDrive,
-  AlertTriangle,
-  Target,
-  Search,
-  ArrowUpDown,
-  Info,
-  TrendingUp,
-  TrendingDown,
-  Minus,
-  CheckCircle,
-  XCircle,
-  AlertCircle,
-} from 'lucide-react';
+import React from 'react';
 
-const Overview = ({ edaData }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+const pageStyle = { padding: 24, minWidth: 0, width: '100%' };
+const sectionStyle = {
+  background: '#0f172a',
+  border: '1px solid #334155',
+  borderRadius: 10,
+  padding: 16,
+  marginBottom: 16,
+};
+const titleStyle = { margin: 0, marginBottom: 12, color: '#e2e8f0', fontSize: 20, fontWeight: 700 };
 
-  // Check for error or empty data
-  if (!edaData || edaData.error) {
+function dtypeBadgeStyle(dtype) {
+  const d = String(dtype || '').toLowerCase();
+  if (d.includes('int') || d.includes('float')) return { background: '#1d4ed8', color: '#dbeafe' };
+  if (d.includes('object') || d.includes('string')) return { background: '#6d28d9', color: '#ede9fe' };
+  if (d.includes('date') || d.includes('time')) return { background: '#0f766e', color: '#ccfbf1' };
+  if (d.includes('bool')) return { background: '#166534', color: '#dcfce7' };
+  return { background: '#475569', color: '#e2e8f0' };
+}
+
+function nullColor(pct) {
+  if (pct > 40) return '#ef4444';
+  if (pct > 20) return '#f97316';
+  if (pct > 5) return '#f59e0b';
+  if (pct === 0) return '#22c55e';
+  return '#e2e8f0';
+}
+
+function formatNum(v, d = 4) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '-';
+  return n.toFixed(d);
+}
+
+function checkCard(status, title, description) {
+  const styleMap = {
+    ok: { icon: '✅', border: '#16a34a', bg: 'rgba(22,163,74,0.12)' },
+    warn: { icon: '⚠️', border: '#d97706', bg: 'rgba(217,119,6,0.12)' },
+    bad: { icon: '❌', border: '#dc2626', bg: 'rgba(220,38,38,0.12)' },
+  };
+  const m = styleMap[status] || styleMap.ok;
+  return (
+    <div key={title} style={{ border: `1px solid ${m.border}`, background: m.bg, borderRadius: 8, padding: 12 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <span>{m.icon}</span>
+        <strong style={{ color: '#f8fafc', fontSize: 14 }}>{title}</strong>
+      </div>
+      <div style={{ color: '#cbd5e1', fontSize: 13, marginTop: 6 }}>{description}</div>
+    </div>
+  );
+}
+
+export default function Overview({ edaData }) {
+  if (!edaData?.overview) {
     return (
-      <div className="p-6 min-h-full">
-        <div className="flex items-center justify-center min-h-full">
-          <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
-            <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-yellow-800 mb-2">
-              Overview Data Unavailable
-            </h3>
-            <p className="text-yellow-700">
-              {edaData?.error || 'No overview data available. Please upload a dataset to see the analysis.'}
-            </p>
-          </div>
+      <div style={pageStyle}>
+        <div style={{ ...sectionStyle, textAlign: 'center' }}>
+          <h3 style={{ margin: 0, color: '#f8fafc' }}>Overview Data Unavailable</h3>
+          <p style={{ color: '#94a3b8' }}>Upload a dataset to view overview statistics.</p>
         </div>
       </div>
     );
   }
 
-  const overview = edaData?.overview || {};
-  const targetInfo = edaData?.target || {};
-  const validityInfo = edaData?.validity || {};
-  const columns = overview?.columns || [];
-
-  // Calculate quality signals
-  const highMissingColumns = columns.filter(c => (c.missing_pct || 0) > 50);
-  const idColumns = columns.filter(c => c.classified_type === 'id_column');
-  const duplicateRows = overview?.duplicate_rows || 0;
-  const taskType = targetInfo?.task_type || 'unsupervised';
-
-  // Quality signal banners
-  const qualitySignals = [];
-  if (highMissingColumns.length > 0) {
-    qualitySignals.push({
-      type: 'error',
-      message: `⚠️ ${highMissingColumns.length} column(s) have over 50% missing values`,
-    });
-  }
-  if (duplicateRows > 0) {
-    qualitySignals.push({
-      type: 'warning',
-      message: `🔁 ${duplicateRows.toLocaleString()} duplicate rows detected`,
-    });
-  }
-  if (idColumns.length > 0) {
-    qualitySignals.push({
-      type: 'info',
-      message: `ℹ️ ${idColumns.map(c => c.name).join(', ')} appear to be ID columns and are excluded from analysis`,
-    });
-  }
-  if (taskType === 'unsupervised') {
-    qualitySignals.push({
-      type: 'purple',
-      message: '🔍 No clear target detected — showing unsupervised EDA',
-    });
-  }
-
-  // Stat cards data
-  const getStatStatus = (value, thresholds) => {
-    if (thresholds.good !== undefined && value <= thresholds.good) return 'good';
-    if (thresholds.warning !== undefined && value <= thresholds.warning) return 'warning';
-    return 'bad';
-  };
-
-  const statCardsRow1 = [
-    {
-      title: 'Rows',
-      value: overview?.shape?.[0]?.toLocaleString() || '0',
-      icon: Database,
-      status: 'good',
-      statusIcon: CheckCircle,
-    },
-    {
-      title: 'Columns',
-      value: overview?.shape?.[1] || '0',
-      icon: Columns,
-      status: 'good',
-      statusIcon: CheckCircle,
-    },
-    {
-      title: 'Duplicate Rows',
-      value: duplicateRows?.toLocaleString() || '0',
-      icon: Copy,
-      status: duplicateRows > 0 ? 'warning' : 'good',
-      statusIcon: duplicateRows > 0 ? AlertCircle : CheckCircle,
-    },
-    {
-      title: 'Memory MB',
-      value: `${overview?.memory_mb || '0'} MB`,
-      icon: HardDrive,
-      status: overview?.memory_mb > 100 ? 'warning' : 'good',
-      statusIcon: overview?.memory_mb > 100 ? AlertCircle : CheckCircle,
-    },
-  ];
-
-  const statCardsRow2 = [
-    {
-      title: 'Missing Cells %',
-      value: `${overview?.total_missing_pct?.toFixed(1) || '0'}%`,
-      icon: AlertTriangle,
-      status: getStatStatus(overview?.total_missing_pct || 0, { good: 5, warning: 15 }),
-      statusIcon: getStatStatus(overview?.total_missing_pct || 0, { good: 5, warning: 15 }) === 'good' ? CheckCircle : 
-                 getStatStatus(overview?.total_missing_pct || 0, { good: 5, warning: 15 }) === 'warning' ? AlertCircle : XCircle,
-    },
-    {
-      title: 'Outlier Count',
-      value: edaData?.outliers?.outlier_count?.toLocaleString() || '0',
-      icon: Target,
-      status: 'good',
-      statusIcon: CheckCircle,
-    },
-    {
-      title: 'Columns with Issues',
-      value: columns.filter(c => (c.missing_pct || 0) > 0 || c.classified_type === 'constant').length,
-      icon: AlertTriangle,
-      status: columns.filter(c => (c.missing_pct || 0) > 0 || c.classified_type === 'constant').length > 0 ? 'warning' : 'good',
-      statusIcon: columns.filter(c => (c.missing_pct || 0) > 0 || c.classified_type === 'constant').length > 0 ? AlertCircle : CheckCircle,
-    },
-    {
-      title: 'Data Quality Score',
-      value: validityInfo?.quality_score || 'N/A',
-      icon: CheckCircle,
-      status: validityInfo?.quality_score >= 80 ? 'good' : validityInfo?.quality_score >= 60 ? 'warning' : 'bad',
-      statusIcon: validityInfo?.quality_score >= 80 ? CheckCircle : validityInfo?.quality_score >= 60 ? AlertCircle : XCircle,
-    },
-  ];
-
-  const totalRows = Number(overview?.shape?.[0]) || 0;
-  const missingColumnsCount = columns.filter((col) => Number(col.missing_pct) > 0).length;
-  const constantColumns = columns.filter((col) => col.classified_type === 'constant');
-  const highCardinalityColumns = columns.filter((col) => {
-    const uniqueCount = Number(col.unique_count) || 0;
-    return totalRows > 0 && (uniqueCount / totalRows) > 0.9;
-  });
-
-  const targetColName = targetInfo?.suggested_target;
-  const targetUni = targetColName ? edaData?.univariate?.[targetColName] : null;
-  const targetCounts = targetUni?.chart_data?.counts || [];
-  const sortedTargetCounts = [...targetCounts].sort((a, b) => b - a);
-  const classRatio = sortedTargetCounts.length >= 2 && Number(sortedTargetCounts[1]) > 0
-    ? Number(sortedTargetCounts[0]) / Number(sortedTargetCounts[1])
-    : null;
-
-  const likelyWrongTypeColumns = columns.filter((col) => {
-    const dtype = String(col.dtype || '').toLowerCase();
-    const classifiedType = String(col.classified_type || '').toLowerCase();
-    if (dtype.includes('object') && ['continuous_numeric', 'discrete_numeric', 'binary_numeric'].includes(classifiedType)) return true;
-    if ((dtype.includes('int') || dtype.includes('float')) && ['categorical', 'free_text'].includes(classifiedType)) return true;
-    return false;
-  });
-
+  const overview = edaData.overview || {};
+  const infoRows = overview.info_rows || [];
+  const describe = overview.describe || {};
+  const columns = overview.columns || [];
+  const sampleRows = overview.sample_rows || [];
+  const columnNames = overview.column_names || Object.keys(sampleRows[0] || {});
+  const rows = Number(overview.shape?.[0]) || 0;
+  const cols = Number(overview.shape?.[1]) || 0;
+  const duplicates = Number(overview.duplicate_count ?? overview.duplicate_rows ?? 0);
+  const missingPct = Number(overview.total_missing_pct) || 0;
+  const memoryMb = Number(overview.memory_mb) || 0;
+  const outlierPct = Number(edaData?.outliers?.outlier_pct) || 0;
   const outlierCount = Number(edaData?.outliers?.outlier_count) || 0;
-  const outlierPct = Number(edaData?.outliers?.outlier_pct) || (totalRows > 0 ? (outlierCount / totalRows) * 100 : 0);
-  const isLargeDataset = totalRows > 20000 || Number(overview?.memory_mb) > 200;
+  const qualityScore = Number(edaData?.validity?.overall_quality_score ?? edaData?.validity?.quality_score ?? 0);
 
-  const classBalanceCheck = {
-    title: 'Class balance',
-    status: classRatio ? (classRatio > 3 ? 'warn' : 'pass') : 'warn',
-    description: classRatio ? (classRatio > 3 ? `Imbalanced — ratio ${classRatio.toFixed(2)}:1` : 'Balanced') : 'Balance unavailable',
-  };
+  const numericCols = columns.filter((c) => ['continuous_numeric', 'discrete_numeric', 'binary_numeric'].includes(c.classified_type)).length;
+  const categoricalCols = columns.filter((c) => ['categorical', 'boolean', 'high_cardinality', 'free_text'].includes(c.classified_type)).length;
 
-  const basicChecks = [
-    {
-      title: 'No duplicate rows',
-      status: duplicateRows > 0 ? 'fail' : 'pass',
-      description: duplicateRows > 0 ? `${duplicateRows.toLocaleString()} duplicates found` : 'No duplicates',
-    },
-    {
-      title: 'Missing values',
-      status: missingColumnsCount > 0 ? 'warn' : 'pass',
-      description: missingColumnsCount > 0 ? `${missingColumnsCount} columns have missing values` : 'Dataset is complete',
-    },
-    {
-      title: 'Constant columns',
-      status: constantColumns.length > 0 ? 'warn' : 'pass',
-      description: constantColumns.length > 0 ? `${constantColumns.map((c) => c.name).slice(0, 3).join(', ')} are constant (zero variance)` : 'None found',
-    },
-    {
-      title: 'High cardinality',
-      status: highCardinalityColumns.length > 0 ? 'warn' : 'pass',
-      description: highCardinalityColumns.length > 0 ? `${highCardinalityColumns.map((c) => c.name).slice(0, 3).join(', ')} have >90% unique values (possible IDs)` : 'None found',
-    },
-    ...(taskType === 'classification' ? [classBalanceCheck] : []),
-    {
-      title: 'Data types',
-      status: likelyWrongTypeColumns.length > 0 ? 'warn' : 'pass',
-      description: likelyWrongTypeColumns.length > 0 ? `${likelyWrongTypeColumns.length} columns may have wrong types` : 'All columns correctly typed',
-    },
-    {
-      title: 'Outliers',
-      status: outlierCount > 0 ? 'warn' : 'pass',
-      description: `${outlierCount.toLocaleString()} multivariate outliers (${outlierPct.toFixed(1)}%)`,
-    },
-    {
-      title: 'Large dataset',
-      status: isLargeDataset ? 'warn' : 'pass',
-      description: isLargeDataset ? 'Large dataset — some analyses sampled' : 'Dataset fits in memory',
-    },
-  ];
+  const duplicatesPct = rows > 0 ? (duplicates / rows) * 100 : 0;
+  const duplicateSample = overview.duplicate_sample || [];
 
-  const checkStyle = {
-    pass: { icon: '✅', className: 'border-emerald-600/50 bg-emerald-950/20' },
-    warn: { icon: '⚠️', className: 'border-amber-600/50 bg-amber-950/20' },
-    fail: { icon: '❌', className: 'border-red-600/50 bg-red-950/20' },
-  };
-
-  // Filter columns based on search
-  const filteredColumns = useMemo(() => {
-    return columns.filter(column =>
-      column.name.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [columns, searchTerm]);
-
-  // Copy to clipboard function
-  const copyToClipboard = (text) => {
-    navigator.clipboard.writeText(text);
-  };
-
-  // Table columns definition
-  const tableColumns = useMemo(() => [
-    {
-      accessorKey: 'name',
-      header: 'Column Name',
-      cell: (info) => {
-        const value = info.getValue();
-        return (
-          <div className="group flex items-center gap-2">
-            <span className="font-medium text-gray-900">{value}</span>
-            <button
-              onClick={() => copyToClipboard(value)}
-              className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-gray-100 rounded"
-              title="Copy to clipboard"
-            >
-              <Copy className="w-4 h-4 text-gray-400" />
-            </button>
-          </div>
-        );
-      },
-    },
-    {
-      accessorKey: 'classified_type',
-      header: 'Classified Type',
-      cell: (info) => {
-        const type = info.getValue();
-        const colorMap = {
-          continuous_numeric: 'bg-blue-100 text-blue-800',
-          discrete_numeric: 'bg-indigo-100 text-indigo-800',
-          categorical: 'bg-purple-100 text-purple-800',
-          boolean: 'bg-green-100 text-green-800',
-          datetime: 'bg-teal-100 text-teal-800',
-          high_cardinality: 'bg-orange-100 text-orange-800',
-          id_column: 'bg-gray-100 text-gray-800',
-          constant: 'bg-red-100 text-red-800',
-          free_text: 'bg-yellow-100 text-yellow-800',
-          binary_numeric: 'bg-indigo-100 text-indigo-800',
-          unknown: 'bg-slate-100 text-slate-800',
-        };
-        return (
-          <span
-            className={`px-2 py-1 text-xs font-medium rounded-full ${colorMap[type] || colorMap.unknown}`}
-          >
-            {type.replace('_', ' ')}
-          </span>
-        );
-      },
-    },
-    {
-      accessorKey: 'dtype',
-      header: 'Raw Dtype',
-      cell: (info) => (
-        <span className="text-gray-500 text-xs font-mono">{info.getValue()}</span>
-      ),
-    },
-    {
-      accessorKey: 'missing_pct',
-      header: 'Missing %',
-      cell: (info) => {
-        const value = info.getValue() || 0;
-        const colorClass = value <= 5 ? 'bg-green-500' : value <= 15 ? 'bg-yellow-500' : value <= 30 ? 'bg-orange-500' : 'bg-red-500';
-        return (
-          <div className="w-24">
-            <div className="text-xs text-gray-600 mb-1">{value.toFixed(1)}%</div>
-            <div className="w-full bg-gray-200 rounded-full h-1.5">
-              <div
-                className={`${colorClass} h-1.5 rounded-full transition-all`}
-                style={{ width: `${Math.min(value, 100)}%` }}
-              />
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      accessorKey: 'unique_count',
-      header: 'Unique Count',
-      cell: (info) => (
-        <span className="text-gray-600 text-sm">{info.getValue()?.toLocaleString()}</span>
-      ),
-    },
-    {
-      accessorKey: 'sample_values',
-      header: 'Sample Values',
-      cell: (info) => {
-        const values = info.getValue() || [];
-        const nonNullValues = values.filter(v => v != null && v !== '').slice(0, 3);
-        return (
-          <div className="flex flex-wrap gap-1">
-            {nonNullValues.map((v, i) => (
-              <span
-                key={i}
-                className="px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded border border-gray-200"
-              >
-                {String(v).length > 15 ? String(v).slice(0, 15) + '...' : String(v)}
-              </span>
-            ))}
-            {nonNullValues.length === 0 && <span className="text-gray-400 text-xs">No values</span>}
-          </div>
-        );
-      },
-    },
-  ], []);
-
-  // Table instance
-  const table = useReactTable({
-    data: filteredColumns,
-    columns: tableColumns,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
+  const constantCols = infoRows.filter((r) => Number(r.unique_count) === 1);
+  const highCardCols = infoRows.filter((r) => rows > 0 && (Number(r.unique_count) / rows) > 0.95);
+  const objectNumericLike = infoRows.filter((r) => {
+    const d = String(r.dtype || '').toLowerCase();
+    if (!d.includes('object') && !d.includes('string')) return false;
+    const samples = Array.isArray(r.sample_values) ? r.sample_values : [];
+    if (samples.length === 0) return false;
+    const ratio = samples.filter((x) => /^-?\d+(\.\d+)?$/.test(String(x || '').trim())).length / samples.length;
+    return ratio > 0.7;
   });
 
-  const getStatusColor = (status) => {
-    const colorMap = {
-      good: 'bg-green-50 border-green-200 text-green-700',
-      warning: 'bg-yellow-50 border-yellow-200 text-yellow-700',
-      bad: 'bg-red-50 border-red-200 text-red-700',
-    };
-    return colorMap[status] || colorMap.good;
-  };
+  const targetCol = edaData?.target?.suggested_target;
+  const taskType = edaData?.target?.task_type;
+  let classBalance = { status: 'warn', text: 'Class balance unavailable' };
+  if (taskType === 'classification' && targetCol && edaData?.univariate?.[targetCol]?.chart_data?.counts?.length > 1) {
+    const counts = [...edaData.univariate[targetCol].chart_data.counts].sort((a, b) => b - a);
+    const ratio = counts[1] > 0 ? counts[0] / counts[1] : Infinity;
+    classBalance = ratio > 3
+      ? { status: 'warn', text: `Imbalanced — ratio ${ratio.toFixed(2)}:1` }
+      : { status: 'ok', text: 'Balanced' };
+  } else if (taskType !== 'classification') {
+    classBalance = { status: 'ok', text: 'Not a classification task' };
+  }
 
-  const getBannerColor = (type) => {
-    const colorMap = {
-      error: 'bg-red-50 border-red-200 text-red-800',
-      warning: 'bg-orange-50 border-orange-200 text-orange-800',
-      info: 'bg-blue-50 border-blue-200 text-blue-800',
-      purple: 'bg-purple-50 border-purple-200 text-purple-800',
-    };
-    return colorMap[type] || colorMap.info;
-  };
+  const statCards = [
+    { label: 'Rows', value: rows.toLocaleString() },
+    { label: 'Columns', value: cols.toLocaleString() },
+    { label: 'Duplicates', value: duplicates.toLocaleString() },
+    { label: 'Missing %', value: `${missingPct.toFixed(2)}%` },
+    { label: 'Memory MB', value: memoryMb.toFixed(2) },
+    { label: 'Numeric Cols', value: numericCols.toLocaleString() },
+    { label: 'Categorical Cols', value: categoricalCols.toLocaleString() },
+    { label: 'Quality Score', value: Number.isFinite(qualityScore) ? qualityScore.toFixed(0) : 'N/A' },
+  ];
 
-  const getTargetColor = (confidence) => {
-    if (confidence >= 0.8) return 'bg-green-50 border-green-200 text-green-700';
-    if (confidence >= 0.5) return 'bg-yellow-50 border-yellow-200 text-yellow-700';
-    return 'bg-red-50 border-red-200 text-red-700';
-  };
+  const describeStatsOrder = ['count', 'mean', 'std', 'min', '25%', '50%', '75%', 'max'];
+  const describeCols = Object.keys(describe || {});
+
+  const checks = [
+    duplicates === 0
+      ? checkCard('ok', 'Duplicates', 'No duplicate rows found')
+      : checkCard('bad', 'Duplicates', `${duplicates.toLocaleString()} duplicate rows found`),
+    missingPct === 0
+      ? checkCard('ok', 'Missing Values', 'No missing values')
+      : missingPct > 20
+        ? checkCard('bad', 'Missing Values', `${missingPct.toFixed(2)}% missing data`)
+        : checkCard('warn', 'Missing Values', `${missingPct.toFixed(2)}% missing data`),
+    constantCols.length === 0
+      ? checkCard('ok', 'Constant Columns', 'No constant columns')
+      : checkCard('warn', 'Constant Columns', `${constantCols.length} constant column(s)`),
+    highCardCols.length === 0
+      ? checkCard('ok', 'High Cardinality', 'No >95% unique columns')
+      : checkCard('warn', 'High Cardinality', `${highCardCols.length} column(s) may be IDs`),
+    objectNumericLike.length === 0
+      ? checkCard('ok', 'Data Types', 'No obvious object-numeric mismatch')
+      : checkCard('warn', 'Data Types', `${objectNumericLike.length} object column(s) look numeric`),
+    outlierPct > 10
+      ? checkCard('warn', 'Outliers', `${outlierCount.toLocaleString()} outliers (${outlierPct.toFixed(2)}%)`)
+      : checkCard('ok', 'Outliers', `${outlierCount.toLocaleString()} outliers (${outlierPct.toFixed(2)}%)`),
+    checkCard(classBalance.status === 'ok' ? 'ok' : classBalance.status === 'bad' ? 'bad' : 'warn', 'Class Balance', classBalance.text),
+    memoryMb > 100
+      ? checkCard('warn', 'Memory', `Dataset uses ${memoryMb.toFixed(2)}MB`)
+      : checkCard('ok', 'Memory', `Dataset uses ${memoryMb.toFixed(2)}MB`),
+  ];
 
   return (
-    <div className="p-6 min-h-full space-y-6">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-      >
-        <h2 className="text-2xl font-bold text-gray-900">Dataset Overview</h2>
-      </motion.div>
-
-      {/* Target Detection Card (prominent if supervised) */}
-      {taskType !== 'unsupervised' && targetInfo?.suggested_target && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-          className={`p-6 rounded-lg border-2 ${getTargetColor(targetInfo?.confidence || 0)}`}
-        >
-          <div className="flex items-start gap-4">
-            <Target className="w-8 h-8 mt-1" />
-            <div className="flex-1">
-              <h3 className="text-lg font-bold mb-2">Suggested Target Variable</h3>
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <div className="text-sm opacity-75">Column</div>
-                  <div className="text-xl font-semibold">{targetInfo.suggested_target}</div>
-                </div>
-                <div>
-                  <div className="text-sm opacity-75">Task Type</div>
-                  <div className="text-xl font-semibold">{taskType.replace('_', ' ')}</div>
-                </div>
-                <div>
-                  <div className="text-sm opacity-75">Confidence</div>
-                  <div className="text-xl font-semibold">{((targetInfo.confidence || 0) * 100).toFixed(0)}%</div>
-                </div>
-              </div>
+    <div style={pageStyle}>
+      <div style={sectionStyle}>
+        <h2 style={titleStyle}>Dataset Overview</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
+          {statCards.map((card) => (
+            <div key={card.label} style={{ background: '#1e293b', borderRadius: 8, padding: 16, textAlign: 'center', border: '1px solid #334155' }}>
+              <div style={{ color: '#94a3b8', fontSize: 12 }}>{card.label}</div>
+              <div style={{ color: '#f8fafc', fontSize: 22, fontWeight: 700, marginTop: 6 }}>{card.value}</div>
             </div>
-          </div>
-        </motion.div>
-      )}
-
-      {/* Quality Signal Banners */}
-      {qualitySignals.length > 0 && (
-        <div className="space-y-2">
-          {qualitySignals.map((signal, index) => (
-            <motion.div
-              key={index}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.2 + index * 0.1 }}
-              className={`px-4 py-3 rounded-lg border ${getBannerColor(signal.type)}`}
-            >
-              <span className="text-sm font-medium">{signal.message}</span>
-            </motion.div>
           ))}
         </div>
-      )}
-
-      {/* Stat Cards Row 1 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCardsRow1.map((card, index) => {
-          const Icon = card.icon;
-          const StatusIcon = card.statusIcon;
-          return (
-            <motion.div
-              key={card.title}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.3 + index * 0.05 }}
-              className={`p-4 rounded-lg border-2 transition-all duration-200 ${getStatusColor(card.status)}`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium opacity-75">{card.title}</p>
-                    <StatusIcon className="w-3 h-3" />
-                  </div>
-                  <p className="text-2xl font-bold mt-1">{card.value}</p>
-                </div>
-                <Icon className="w-8 h-8 opacity-50" />
-              </div>
-            </motion.div>
-          );
-        })}
       </div>
 
-      {/* Stat Cards Row 2 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCardsRow2.map((card, index) => {
-          const Icon = card.icon;
-          const StatusIcon = card.statusIcon;
-          return (
-            <motion.div
-              key={card.title}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.5 + index * 0.05 }}
-              className={`p-4 rounded-lg border-2 transition-all duration-200 ${getStatusColor(card.status)}`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium opacity-75">{card.title}</p>
-                    <StatusIcon className="w-3 h-3" />
-                  </div>
-                  <p className="text-2xl font-bold mt-1">{card.value}</p>
-                </div>
-                <Icon className="w-8 h-8 opacity-50" />
-              </div>
-            </motion.div>
-          );
-        })}
-      </div>
-
-      {edaData && (
-        <section className="bg-slate-800 rounded-lg border border-slate-700 p-6 space-y-4">
-          <div>
-            <h3 className="text-lg font-semibold text-white">Basic Dataset Checks</h3>
-            <p className="text-slate-400 text-sm mt-1">Quick sanity checks before modeling</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {basicChecks.map((check) => {
-              const style = checkStyle[check.status] || checkStyle.pass;
-              return (
-                <div key={check.title} className={`rounded-lg border p-4 ${style.className}`}>
-                  <div className="flex items-start gap-3">
-                    <span className="text-lg leading-none">{style.icon}</span>
-                    <div>
-                      <p className="font-semibold text-white">{check.title}</p>
-                      <p className="text-sm text-slate-300 mt-1">{check.description}</p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {edaData && (
-        <section className="bg-slate-800 rounded-lg border border-slate-700 p-6">
-          <h3 className="text-lg font-semibold text-white mb-4">Dataset Snapshot</h3>
-          {Array.isArray(overview?.sample_rows) && overview.sample_rows.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-700">
-                <thead className="bg-slate-700">
-                  <tr>
-                    {(overview?.column_names || Object.keys(overview.sample_rows[0] || {})).slice(0, 12).map((columnName) => (
-                      <th key={columnName} className="px-3 py-2 text-left text-xs font-medium text-slate-300 uppercase tracking-wider">
-                        {columnName}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-700">
-                  {overview.sample_rows.slice(0, 5).map((row, rowIdx) => (
-                    <tr key={`snapshot-row-${rowIdx}`} className="hover:bg-slate-700/40">
-                      {(overview?.column_names || Object.keys(row || {})).slice(0, 12).map((columnName) => (
-                        <td key={`${rowIdx}-${columnName}`} className="px-3 py-2 text-xs text-slate-200 whitespace-nowrap max-w-40 overflow-hidden text-ellipsis">
-                          {String(row?.[columnName] ?? '')}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-sm text-slate-400">No sample rows available.</p>
-          )}
-        </section>
-      )}
-
-      {/* Column Summary Table */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.7 }}
-        className="bg-white rounded-lg shadow-sm border border-gray-200"
-      >
-        <div className="p-6">
-          <h3 className="text-lg font-semibold text-gray-900 mb-4">Column Summary</h3>
-          
-          {/* Search Input */}
-          <div className="mb-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
-              <input
-                type="text"
-                placeholder="Search columns..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
-          </div>
-
-          {/* Table */}
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                        onClick={header.column.getToggleSortingHandler()}
-                      >
-                        <div className="flex items-center space-x-1">
-                          <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
-                          <ArrowUpDown className="w-3 h-3" />
-                        </div>
-                      </th>
-                    ))}
-                  </tr>
+      <div style={sectionStyle}>
+        <h3 style={titleStyle}>Column Information (df.info())</h3>
+        <div style={{ overflowX: 'auto', width: '100%' }}>
+          <table style={{ width: '100%', tableLayout: 'auto', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#1e293b' }}>
+                {['#', 'Column Name', 'Non-Null Count', 'Null Count', 'Null %', 'Dtype', 'Unique', 'Sample Values'].map((h) => (
+                  <th key={h} style={{ borderBottom: '1px solid #334155', color: '#cbd5e1', textAlign: 'left', padding: 8, fontSize: 12 }}>{h}</th>
                 ))}
+              </tr>
+            </thead>
+            <tbody>
+              {infoRows.map((row, idx) => (
+                <tr key={`${row.column}-${idx}`} style={{ background: idx % 2 ? '#0b1220' : '#0f172a' }}>
+                  <td style={{ padding: 8, color: '#e2e8f0', borderBottom: '1px solid #1e293b' }}>{idx + 1}</td>
+                  <td style={{ padding: 8, color: '#f8fafc', borderBottom: '1px solid #1e293b' }}>{row.column}</td>
+                  <td style={{ padding: 8, color: '#e2e8f0', borderBottom: '1px solid #1e293b' }}>{Number(row.non_null_count || 0).toLocaleString()}</td>
+                  <td style={{ padding: 8, color: '#e2e8f0', borderBottom: '1px solid #1e293b' }}>{Number(row.null_count || 0).toLocaleString()}</td>
+                  <td style={{ padding: 8, color: nullColor(Number(row.null_pct || 0)), borderBottom: '1px solid #1e293b', fontWeight: 600 }}>{formatNum(row.null_pct, 2)}%</td>
+                  <td style={{ padding: 8, borderBottom: '1px solid #1e293b' }}>
+                    <span style={{ ...dtypeBadgeStyle(row.dtype), borderRadius: 999, padding: '2px 8px', fontSize: 11 }}>{row.dtype}</span>
+                  </td>
+                  <td style={{ padding: 8, color: '#e2e8f0', borderBottom: '1px solid #1e293b' }}>{Number(row.unique_count || 0).toLocaleString()}</td>
+                  <td style={{ padding: 8, color: '#94a3b8', borderBottom: '1px solid #1e293b' }}>{(row.sample_values || []).join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {describeCols.length > 0 && (
+        <div style={sectionStyle}>
+          <h3 style={titleStyle}>Statistical Summary (df.describe())</h3>
+          <div style={{ overflowX: 'auto', width: '100%' }}>
+            <table style={{ width: '100%', tableLayout: 'auto', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: '#1e293b', position: 'sticky', top: 0 }}>
+                  <th style={{ padding: 8, color: '#cbd5e1', textAlign: 'left', borderBottom: '1px solid #334155' }}>Stat</th>
+                  {describeCols.map((col) => (
+                    <th key={col} style={{ padding: 8, color: '#cbd5e1', textAlign: 'left', borderBottom: '1px solid #334155' }}>{col}</th>
+                  ))}
+                </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {table.getRowModel().rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-gray-50">
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-6 py-4 whitespace-nowrap text-sm">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              <tbody>
+                {describeStatsOrder.map((statName, idx) => (
+                  <tr key={statName} style={{ background: idx % 2 ? '#0b1220' : '#0f172a' }}>
+                    <td style={{ padding: 8, color: '#f8fafc', borderBottom: '1px solid #1e293b' }}>{statName}</td>
+                    {describeCols.map((col) => (
+                      <td key={`${statName}-${col}`} style={{ padding: 8, color: '#e2e8f0', borderBottom: '1px solid #1e293b' }}>
+                        {formatNum(describe[col]?.[statName], 4)}
                       </td>
                     ))}
                   </tr>
@@ -615,16 +221,105 @@ const Overview = ({ edaData }) => {
               </tbody>
             </table>
           </div>
-
-          {filteredColumns.length === 0 && (
-            <div className="text-center py-8 text-gray-500">
-              No columns found matching "{searchTerm}"
-            </div>
-          )}
         </div>
-      </motion.div>
+      )}
+
+      <div style={sectionStyle}>
+        <h3 style={titleStyle}>Duplicate Row Analysis</h3>
+        <div
+          style={{
+            border: `1px solid ${duplicates > 0 ? '#dc2626' : '#16a34a'}`,
+            background: duplicates > 0 ? 'rgba(220,38,38,0.1)' : 'rgba(22,163,74,0.1)',
+            borderRadius: 8,
+            padding: 12,
+            color: '#e2e8f0',
+            marginBottom: 10,
+          }}
+        >
+          Total duplicates: <strong>{duplicates.toLocaleString()}</strong> ({duplicatesPct.toFixed(2)}%)
+        </div>
+        {duplicates > 0 && (
+          <div style={{ overflowX: 'auto', width: '100%' }}>
+            <table style={{ width: '100%', tableLayout: 'auto', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: '#1e293b' }}>
+                  {Object.keys(duplicateSample[0] || {}).map((h) => (
+                    <th key={h} style={{ color: '#cbd5e1', textAlign: 'left', padding: 8, borderBottom: '1px solid #334155' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {duplicateSample.map((row, idx) => (
+                  <tr key={`dup-${idx}`} style={{ background: idx % 2 ? '#0b1220' : '#0f172a' }}>
+                    {Object.keys(row || {}).map((k) => (
+                      <td key={`${idx}-${k}`} style={{ color: '#e2e8f0', padding: 8, borderBottom: '1px solid #1e293b' }}>{String(row[k] ?? '')}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div style={sectionStyle}>
+        <h3 style={titleStyle}>Dataset Preview (first 8 rows)</h3>
+        <div style={{ overflowX: 'auto', width: '100%' }}>
+          <table style={{ width: '100%', tableLayout: 'auto', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#1e293b' }}>
+                {columnNames.map((h, idx) => (
+                  <th
+                    key={h}
+                    style={{
+                      color: '#cbd5e1',
+                      textAlign: 'left',
+                      padding: 8,
+                      borderBottom: '1px solid #334155',
+                      position: idx === 0 ? 'sticky' : 'static',
+                      left: idx === 0 ? 0 : undefined,
+                      background: idx === 0 ? '#1e293b' : '#1e293b',
+                      zIndex: idx === 0 ? 2 : 1,
+                    }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {sampleRows.slice(0, 8).map((row, rIdx) => (
+                <tr key={`sample-${rIdx}`} style={{ background: rIdx % 2 ? '#1e293b' : '#0f172a' }}>
+                  {columnNames.map((k, cIdx) => (
+                    <td
+                      key={`${rIdx}-${k}`}
+                      style={{
+                        color: '#e2e8f0',
+                        padding: 8,
+                        borderBottom: '1px solid #1e293b',
+                        position: cIdx === 0 ? 'sticky' : 'static',
+                        left: cIdx === 0 ? 0 : undefined,
+                        background: cIdx === 0 ? (rIdx % 2 ? '#1e293b' : '#0f172a') : undefined,
+                        zIndex: cIdx === 0 ? 1 : 0,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {String(row?.[k] ?? '')}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style={sectionStyle}>
+        <h3 style={titleStyle}>Basic Checks</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+          {checks}
+        </div>
+      </div>
     </div>
   );
-};
-
-export default Overview;
+}

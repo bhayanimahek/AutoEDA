@@ -1,9 +1,11 @@
-from fastapi import APIRouter, File, UploadFile, HTTPException, BackgroundTasks
+from fastapi import APIRouter, File, UploadFile, HTTPException, BackgroundTasks, Response
 from pydantic import BaseModel
 from typing import Dict, Any
 import time
 import traceback
 import uuid
+from datetime import datetime
+from io import BytesIO
 
 # Import all EDA services
 from services import loader, profiler, target_detector, missing_analysis
@@ -14,6 +16,203 @@ router = APIRouter()
 
 # Job store for tracking EDA jobs
 JOB_STORE = {}
+
+
+def generate_markdown_report(sections: dict, filename: str) -> str:
+    overview = sections.get("overview", {}) or {}
+    target = sections.get("target", {}) or {}
+    missing = sections.get("missing", {}) or {}
+    correlations = sections.get("correlations", {}) or {}
+    outliers = sections.get("outliers", {}) or {}
+    validity = sections.get("validity", {}) or {}
+
+    lines = []
+    lines.append(f"# AutoEDA Report — {filename}")
+    lines.append(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n")
+
+    lines.append("## Dataset Overview")
+    shape = overview.get("shape", [0, 0])
+    lines.append(f"- **Rows:** {shape[0]:,}")
+    lines.append(f"- **Columns:** {shape[1]}")
+    lines.append(f"- **Duplicates:** {overview.get('duplicate_count', overview.get('duplicate_rows', 0))}")
+    lines.append(f"- **Memory:** {overview.get('memory_mb', 0)} MB\n")
+
+    lines.append("## Target Variable")
+    lines.append(f"- **Suggested Target:** {target.get('suggested_target', 'Not detected')}")
+    lines.append(f"- **Task Type:** {target.get('task_type', 'unknown')}")
+    lines.append(f"- **Confidence:** {target.get('confidence', 'low')}\n")
+
+    lines.append("## Column Information")
+    lines.append("| Column | Type | Non-Null | Null % | Unique |")
+    lines.append("|--------|------|----------|--------|--------|")
+    for row in overview.get("info_rows", []):
+        lines.append(f"| {row.get('column', '')} | {row.get('dtype', '')} | {row.get('non_null_count', 0)} | {row.get('null_pct', 0)}% | {row.get('unique_count', 0)} |")
+    lines.append("")
+
+    lines.append("## Statistical Summary")
+    describe = overview.get("describe", {}) or {}
+    if describe:
+        cols = list(describe.keys())
+        stats_rows = ["count", "mean", "std", "min", "25%", "50%", "75%", "max"]
+        lines.append("| Stat | " + " | ".join(cols) + " |")
+        lines.append("|------|" + "|".join(["---"] * len(cols)) + "|")
+        for stat_name in stats_rows:
+            row_vals = [str(round(float(describe[c].get(stat_name, 0)), 3)) for c in cols]
+            lines.append(f"| {stat_name} | " + " | ".join(row_vals) + " |")
+    lines.append("")
+
+    lines.append("## Missing Values")
+    lines.append(f"- Total missing: {missing.get('total_missing_pct', 0)}% of all cells")
+    for col, info in (missing.get("per_column", {}) or {}).items():
+        lines.append(f"- **{col}**: {info.get('count', 0)} missing ({info.get('pct', 0)}%) — {info.get('recommendation', '')}")
+    lines.append("")
+
+    lines.append("## Outlier Detection")
+    lines.append("- Method: Isolation Forest (PyOD)")
+    lines.append(f"- Outliers found: {outliers.get('outlier_count', 0)} rows ({float(outliers.get('outlier_pct', 0)):.1f}%)")
+    lines.append("")
+
+    lines.append("## Top Correlations")
+    for pair in (correlations.get("top_pairs", []) or [])[:10]:
+        lines.append(f"- {pair.get('col1', '')} × {pair.get('col2', '')}: {float(pair.get('correlation', 0)):.3f}")
+    lines.append("")
+
+    lines.append("## Data Validity Issues")
+    for check in (validity.get("checks", []) or []):
+        severity = check.get("severity", "low")
+        icon = "🔴" if severity == "high" else "🟡" if severity == "medium" else "🟢"
+        lines.append(f"- {icon} **{check.get('column', 'ALL')}**: {check.get('issue', '')}")
+        lines.append(f"  - Action: {check.get('action', '')}")
+
+    return "\n".join(lines)
+
+
+def generate_pdf_report(sections: dict, filename: str) -> bytes:
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    except Exception as exc:
+        raise RuntimeError("reportlab is required for PDF export. Install with: pip install reportlab --break-system-packages") from exc
+
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    styles = getSampleStyleSheet()
+    elements = []
+
+    header_bg = colors.HexColor("#1e3a5f")
+    alt_row = colors.HexColor("#f3f4f6")
+
+    overview = sections.get("overview", {}) or {}
+    target = sections.get("target", {}) or {}
+    missing = sections.get("missing", {}) or {}
+    correlations = sections.get("correlations", {}) or {}
+    outliers = sections.get("outliers", {}) or {}
+    validity = sections.get("validity", {}) or {}
+
+    elements.append(Paragraph("AutoEDA Report", styles["Title"]))
+    elements.append(Spacer(1, 8))
+    elements.append(Paragraph(f"File: {filename}", styles["Normal"]))
+    elements.append(Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}", styles["Normal"]))
+    elements.append(Spacer(1, 14))
+
+    shape = overview.get("shape", [0, 0])
+    overview_table = Table([
+        ["Metric", "Value"],
+        ["Rows", f"{shape[0]:,}"],
+        ["Columns", str(shape[1])],
+        ["Duplicates", str(overview.get("duplicate_count", overview.get("duplicate_rows", 0)))],
+        ["Memory (MB)", str(overview.get("memory_mb", 0))],
+        ["Target", str(target.get("suggested_target", "Not detected"))],
+    ])
+    overview_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), header_bg),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, alt_row]),
+    ]))
+    elements.append(Paragraph("Section 1: Overview Stats", styles["Heading2"]))
+    elements.append(overview_table)
+    elements.append(Spacer(1, 12))
+
+    info_rows = overview.get("info_rows", []) or []
+    info_data = [["Column", "Non-Null", "Null", "Null %", "Dtype", "Unique"]]
+    for row in info_rows:
+        info_data.append([
+            str(row.get("column", "")),
+            str(row.get("non_null_count", 0)),
+            str(row.get("null_count", 0)),
+            f"{row.get('null_pct', 0)}%",
+            str(row.get("dtype", "")),
+            str(row.get("unique_count", 0)),
+        ])
+    info_table = Table(info_data)
+    info_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), header_bg),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, alt_row]),
+    ]))
+    elements.append(Paragraph("Section 2: Column Information", styles["Heading2"]))
+    elements.append(info_table)
+    elements.append(Spacer(1, 12))
+
+    describe = overview.get("describe", {}) or {}
+    if describe:
+        cols = list(describe.keys())
+        stats_rows = ["count", "mean", "std", "min", "25%", "50%", "75%", "max"]
+        desc_data = [["Stat"] + cols]
+        for stat_name in stats_rows:
+            desc_data.append([stat_name] + [str(round(float(describe[c].get(stat_name, 0)), 3)) for c in cols])
+        desc_table = Table(desc_data)
+        desc_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), header_bg),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, alt_row]),
+        ]))
+        elements.append(Paragraph("Section 3: Statistical Summary", styles["Heading2"]))
+        elements.append(desc_table)
+        elements.append(Spacer(1, 12))
+
+    missing_rows = [["Column", "Missing Count", "Missing %", "Recommendation"]]
+    for col, info in (missing.get("per_column", {}) or {}).items():
+        missing_rows.append([str(col), str(info.get("count", 0)), f"{info.get('pct', 0)}%", str(info.get("recommendation", ""))])
+    if len(missing_rows) == 1:
+        missing_rows.append(["-", "0", "0%", "No missing values"])
+    missing_table = Table(missing_rows)
+    missing_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), header_bg),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, alt_row]),
+    ]))
+    elements.append(Paragraph("Section 4: Missing Values", styles["Heading2"]))
+    elements.append(missing_table)
+    elements.append(Spacer(1, 12))
+
+    elements.append(Paragraph("Section 5: Top Correlations", styles["Heading2"]))
+    for pair in (correlations.get("top_pairs", []) or [])[:10]:
+        elements.append(Paragraph(f"- {pair.get('col1', '')} × {pair.get('col2', '')}: {float(pair.get('correlation', 0)):.3f}", styles["Normal"]))
+    elements.append(Spacer(1, 10))
+
+    elements.append(Paragraph("Section 6: Outlier Summary", styles["Heading2"]))
+    elements.append(Paragraph(f"Outliers: {outliers.get('outlier_count', 0)} ({float(outliers.get('outlier_pct', 0)):.1f}%)", styles["Normal"]))
+    elements.append(Spacer(1, 10))
+
+    elements.append(Paragraph("Section 7: Data Validity Issues", styles["Heading2"]))
+    checks = validity.get("checks", []) or []
+    if not checks:
+        elements.append(Paragraph("No data validity issues detected.", styles["Normal"]))
+    for check in checks:
+        elements.append(Paragraph(f"- [{check.get('severity', 'low').upper()}] {check.get('column', 'ALL')}: {check.get('issue', '')}", styles["Normal"]))
+        elements.append(Paragraph(f"  Action: {check.get('action', '')}", styles["Normal"]))
+
+    doc.build(elements)
+    pdf_bytes = buffer.getvalue()
+    buffer.close()
+    return pdf_bytes
 
 def run_eda(job_id: str, filename: str, contents: bytes):
     """
@@ -182,7 +381,8 @@ async def upload_file(background_tasks: BackgroundTasks, file: UploadFile = File
             "status": "queued",
             "progress": 0,
             "sections": {},
-            "error": None
+            "error": None,
+            "filename": file.filename
         }
         
         # Start background task
@@ -213,8 +413,44 @@ async def get_job_status(job_id: str):
         "status": job["status"],
         "progress": job["progress"],
         "sections": job["sections"],
-        "error": job["error"]
+        "error": job["error"],
+        "filename": job.get("filename")
     }
+
+
+@router.get("/report/markdown/{job_id}")
+async def download_markdown_report(job_id: str):
+    if job_id not in JOB_STORE:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = JOB_STORE[job_id]
+    sections = job.get("sections", {}) or {}
+    filename = job.get("filename", "dataset")
+    md_text = generate_markdown_report(sections, filename)
+    return Response(
+        content=md_text,
+        media_type="text/markdown",
+        headers={"Content-Disposition": 'attachment; filename="eda_report.md"'}
+    )
+
+
+@router.get("/report/pdf/{job_id}")
+async def download_pdf_report(job_id: str):
+    if job_id not in JOB_STORE:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = JOB_STORE[job_id]
+    sections = job.get("sections", {}) or {}
+    filename = job.get("filename", "dataset")
+    try:
+        pdf_bytes = generate_pdf_report(sections, filename)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(exc)}")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="eda_report.pdf"'}
+    )
 
 @router.post("/chat")
 async def chat(chat_request: ChatRequest):

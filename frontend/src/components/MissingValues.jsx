@@ -25,7 +25,7 @@ const MissingValues = ({ edaData }) => {
   // Check if no missing values
   if (totalMissingCells === 0) {
     return (
-      <div className="p-6 min-h-full bg-slate-900">
+      <div className="p-6 min-h-full bg-slate-900" style={{ padding: 24, minWidth: 0, width: '100%' }}>
         <div className="flex items-center justify-center min-h-full">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -165,7 +165,7 @@ const MissingValues = ({ edaData }) => {
   };
 
   return (
-    <div className="p-6 min-h-full space-y-6 bg-slate-900">
+    <div className="p-6 min-h-full space-y-6 bg-slate-900" style={{ padding: 24, minWidth: 0, width: '100%' }}>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}

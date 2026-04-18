@@ -1,4 +1,5 @@
 import pandas as pd
+import numpy as np
 from typing import Dict, List, Any
 
 def check_data_validity(df: pd.DataFrame, col_profiles: list) -> dict:
@@ -98,6 +99,56 @@ def check_data_validity(df: pd.DataFrame, col_profiles: list) -> dict:
             checks.append({"column": col["name"], "severity": "medium",
                 "issue": f"Column '{col['name']}' has {col['missing_pct']:.1f}% missing values",
                 "action": "Consider imputation or drop column if missingness is too high"})
+
+    # 10. Corrupted numeric data (numeric-looking text with bad tokens)
+    for col in df.columns:
+        if df[col].dtype == object:
+            sample = df[col].dropna().head(100)
+            if len(sample) == 0:
+                continue
+            numeric_looking = sample.apply(lambda x: str(x).replace('.', '', 1).replace('-', '', 1).isdigit())
+            ratio = float(numeric_looking.mean()) if len(numeric_looking) > 0 else 0.0
+            if ratio > 0.7 and ratio < 1.0:
+                bad_vals = sample[~numeric_looking].head(3).tolist()
+                checks.append({
+                    "column": col, "severity": "high",
+                    "issue": f"Mixed types detected — column looks numeric but contains non-numeric values: {bad_vals}",
+                    "action": f"pd.to_numeric(df['{col}'], errors='coerce') — this will NaN-ify bad values"
+                })
+
+    # 11. Whitespace-only values
+    for col in df.select_dtypes(include='object').columns:
+        ws_count = int((df[col].astype(str).str.strip() == '').sum())
+        if ws_count > 0:
+            checks.append({
+                "column": col, "severity": "medium",
+                "issue": f"{ws_count} whitespace-only or empty string values",
+                "action": f"df['{col}'].replace(r'^\\\\s*$', np.nan, regex=True, inplace=True)"
+            })
+
+    # 12. Inconsistent casing (categorical)
+    for col in df.select_dtypes(include='object').columns:
+        vals = df[col].dropna().astype(str)
+        if len(vals) == 0:
+            continue
+        unique_raw = int(vals.nunique())
+        unique_lower = int(vals.str.lower().nunique())
+        if unique_lower < unique_raw and (unique_raw - unique_lower) > 1:
+            checks.append({
+                "column": col, "severity": "low",
+                "issue": f"Inconsistent casing — '{col}' has {unique_raw} unique values but only {unique_lower} case-insensitively unique",
+                "action": f"df['{col}'] = df['{col}'].str.lower().str.strip()"
+            })
+
+    # 13. Suspicious standard deviation / zero variance
+    for col in df.select_dtypes(include='number').columns:
+        non_null = df[col].dropna()
+        if len(non_null) > 1 and non_null.std() == 0 and non_null.nunique() == 1:
+            checks.append({
+                "column": col, "severity": "medium",
+                "issue": f"Zero variance — all non-null values in '{col}' are identical ({non_null.iloc[0]})",
+                "action": "Drop this column — it provides no information for modeling"
+            })
     
     # Severity summary
     high = sum(1 for c in checks if c["severity"] == "high")

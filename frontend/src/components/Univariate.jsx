@@ -1,417 +1,269 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
-import { motion } from 'framer-motion';
-import { Info } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import ChartRenderer from './charts/ChartRenderer';
-import ErrorBoundary from './ErrorBoundary';
 
-const Univariate = ({ edaData }) => {
-  const [selectedColumn, setSelectedColumn] = useState(null);
+const pageStyle = { padding: 24, minWidth: 0, width: '100%' };
+const card = { background: '#0f172a', border: '1px solid #334155', borderRadius: 10, padding: 14 };
+const COLS_PER_PAGE = 20;
+
+function fmt(value, d = 3) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '-';
+  return n.toFixed(d);
+}
+
+function typeColor(type) {
+  const t = String(type || '').toLowerCase();
+  if (['continuous_numeric', 'discrete_numeric', 'binary_numeric'].includes(t)) return { bg: '#1d4ed8', fg: '#dbeafe' };
+  if (['categorical', 'boolean', 'high_cardinality', 'free_text'].includes(t)) return { bg: '#6d28d9', fg: '#ede9fe' };
+  if (t === 'datetime') return { bg: '#0f766e', fg: '#ccfbf1' };
+  return { bg: '#475569', fg: '#e2e8f0' };
+}
+
+function percentileMarker(left, label, value) {
+  return (
+    <div key={label} style={{ position: 'absolute', left: `${left}%`, top: -6, transform: 'translateX(-50%)', textAlign: 'center' }}>
+      <div style={{ width: 2, height: 18, background: '#e2e8f0', margin: '0 auto' }} />
+      <div style={{ color: '#94a3b8', fontSize: 11 }}>{label}</div>
+      <div style={{ color: '#f8fafc', fontSize: 11, fontFamily: 'monospace' }}>{fmt(value, 3)}</div>
+    </div>
+  );
+}
+
+export default function Univariate({ edaData }) {
+  const columns = edaData?.overview?.info_rows || [];
   const univariateData = edaData?.univariate || {};
-  const overviewColumns = edaData?.overview?.columns || [];
+  const columnProfiles = edaData?.overview?.columns || [];
+  const [selectedCol, setSelectedCol] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [page, setPage] = useState(0);
 
-  // Check for error or empty data
-  if (!univariateData || univariateData.error) {
+  useEffect(() => {
+    if (columns.length === 0) {
+      setSelectedCol(null);
+      return;
+    }
+    const selectedStillExists = columns.some((c) => c.column === selectedCol);
+    if (!selectedCol || !selectedStillExists) {
+      setSelectedCol(columns[0].column);
+    }
+  }, [columns, selectedCol]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [searchTerm]);
+
+  const typeMap = useMemo(() => Object.fromEntries(columnProfiles.map((c) => [c.name, c.classified_type])), [columnProfiles]);
+  const overviewMap = useMemo(() => Object.fromEntries(columns.map((c) => [c.column, c])), [columns]);
+
+  const filteredCols = useMemo(
+    () => columns.filter((c) => String(c.column || '').toLowerCase().includes(searchTerm.toLowerCase())),
+    [columns, searchTerm]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredCols.length / COLS_PER_PAGE));
+  const safePage = Math.min(page, totalPages - 1);
+  const visibleCols = filteredCols.slice(safePage * COLS_PER_PAGE, (safePage + 1) * COLS_PER_PAGE);
+
+  const groupedVisible = useMemo(() => {
+    const groups = { Numeric: [], Categorical: [], Datetime: [], Other: [] };
+    visibleCols.forEach((row) => {
+      const t = typeMap[row.column] || row.classified_type || 'unknown';
+      if (['continuous_numeric', 'discrete_numeric', 'binary_numeric'].includes(t)) groups.Numeric.push({ ...row, classified_type: t });
+      else if (['categorical', 'boolean', 'high_cardinality', 'free_text'].includes(t)) groups.Categorical.push({ ...row, classified_type: t });
+      else if (t === 'datetime') groups.Datetime.push({ ...row, classified_type: t });
+      else groups.Other.push({ ...row, classified_type: t });
+    });
+    return groups;
+  }, [visibleCols, typeMap]);
+
+  const colData = selectedCol ? univariateData[selectedCol] : null;
+  const colStats = colData?.stats || {};
+  const rowInfo = selectedCol ? (overviewMap[selectedCol] || {}) : {};
+  const classifiedType = selectedCol ? (typeMap[selectedCol] || rowInfo.classified_type || 'unknown') : 'unknown';
+  const targetCol = edaData?.target?.suggested_target;
+
+  if (!columns.length) {
     return (
-      <div className="p-6 min-h-full flex items-center justify-center">
-        <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
-          <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-yellow-800 mb-2">
-            Univariate Analysis Unavailable
-          </h3>
-          <p className="text-yellow-700">
-            {univariateData?.error || 'No univariate analysis data available. Please upload a dataset to see column-wise statistics.'}
-          </p>
+      <div style={pageStyle}>
+        <div style={card}>
+          <h3 style={{ margin: 0, color: '#f8fafc' }}>Univariate Analysis Unavailable</h3>
+          <p style={{ color: '#94a3b8' }}>No column information available.</p>
         </div>
       </div>
     );
   }
 
-  // Group columns by type
-  const groupedColumns = useMemo(() => {
-    const groups = {
-      numeric: [],
-      categorical: [],
-      boolean: [],
-      datetime: [],
-      other: [],
-    };
+  const totalRows = Number(edaData?.overview?.shape?.[0] || 0);
+  const nonNull = Number(rowInfo.non_null_count ?? colData?.non_null_count ?? 0);
+  const nullCount = Number(rowInfo.null_count ?? colData?.null_count ?? 0);
+  const nullPct = Number(rowInfo.null_pct ?? colData?.null_pct ?? 0);
+  const dtype = rowInfo.dtype || 'unknown';
+  const tColor = typeColor(classifiedType);
+  const skewness = Number(colStats.skewness);
+  const entropy = Number(colStats.entropy);
+  const modePct = Number(colStats.mode_pct || 0);
+  const isNumeric = ['continuous_numeric', 'discrete_numeric', 'binary_numeric'].includes(classifiedType);
 
-    overviewColumns.forEach((col) => {
-      const type = col.classified_type;
-      const univariateInfo = univariateData[col.name];
-
-      if (univariateInfo && !univariateInfo.error) {
-        if (type === 'continuous_numeric' || type === 'discrete_numeric' || type === 'binary_numeric') {
-          groups.numeric.push({ ...col, data: univariateInfo });
-        } else if (type === 'categorical') {
-          groups.categorical.push({ ...col, data: univariateInfo });
-        } else if (type === 'boolean') {
-          groups.boolean.push({ ...col, data: univariateInfo });
-        } else if (type === 'datetime') {
-          groups.datetime.push({ ...col, data: univariateInfo });
-        } else {
-          groups.other.push({ ...col, data: univariateInfo });
-        }
-      }
-    });
-
-    return groups;
-  }, [overviewColumns, univariateData]);
-
-  // Set default selected column on mount
-  useEffect(() => {
-    const allColumns = [
-      ...groupedColumns.numeric,
-      ...groupedColumns.categorical,
-      ...groupedColumns.boolean,
-      ...groupedColumns.datetime,
-      ...groupedColumns.other,
-    ];
-
-    if (allColumns.length > 0 && !selectedColumn) {
-      setSelectedColumn(allColumns[0]);
-    }
-  }, [groupedColumns, selectedColumn]);
-
-  const getTypeColor = (type) => {
-    const colorMap = {
-      continuous_numeric: 'bg-green-100 text-green-800',
-      discrete_numeric: 'bg-green-100 text-green-800',
-      binary_numeric: 'bg-green-100 text-green-800',
-      categorical: 'bg-blue-100 text-blue-800',
-      boolean: 'bg-blue-100 text-blue-800',
-      datetime: 'bg-purple-100 text-purple-800',
-      high_cardinality: 'bg-red-100 text-red-800',
-      constant: 'bg-gray-100 text-gray-800',
-      unknown: 'bg-gray-100 text-gray-800',
-    };
-    return colorMap[type] || colorMap.unknown;
-  };
-
-  const formatNumber = (value, digits = 3) => {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return '—';
-    return n.toFixed(digits);
-  };
-
-  const formatInt = (value) => {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return '0';
-    return n.toLocaleString();
-  };
-
-  const renderColumnList = () => {
-    const sections = [
-      { title: 'Numeric Columns', columns: groupedColumns.numeric, icon: '##' },
-      { title: 'Categorical Columns', columns: groupedColumns.categorical, icon: '##' },
-      { title: 'Boolean Columns', columns: groupedColumns.boolean, icon: '##' },
-      { title: 'Datetime Columns', columns: groupedColumns.datetime, icon: '##' },
-      { title: 'Other Columns', columns: groupedColumns.other, icon: '##' },
-    ];
-
-    return (
-      <div className="space-y-4">
-        {sections.map((section) => (
-          section.columns.length > 0 && (
-            <div key={section.title}>
-              <h3 className="text-sm font-semibold text-slate-100 mb-2">
-                {section.icon} {section.title}
-              </h3>
-              <div className="space-y-1">
-                {section.columns.map((col) => (
-                  <button
-                    key={col.name}
-                    onClick={() => setSelectedColumn(col)}
-                    className={`
-                      w-full text-left p-2 rounded-lg transition-colors duration-200 border
-                      ${selectedColumn?.name === col.name
-                        ? 'bg-blue-100 border-blue-300 text-blue-900'
-                        : 'border-slate-700 hover:bg-slate-700 text-slate-200'
-                      }
-                    `}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-sm truncate">{col.name}</span>
-                      <span className={`px-2 py-1 text-xs font-medium rounded-full ${getTypeColor(col.classified_type)}`}>
-                        {col.classified_type.replace('_', ' ')}
-                      </span>
-                    </div>
-                    {col.missing_pct > 0 && (
-                      <div className="text-xs text-orange-400 mt-1">
-                        {Number(col.missing_pct || 0).toFixed(1)}% missing
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )
-        ))}
-      </div>
-    );
-  };
-
-  const renderContinuousNumeric = (column) => {
-    const stats = column.data.stats || {};
-
-    return (
-      <div className="space-y-6">
-        {stats && (
-          <section className="bg-slate-800 rounded-lg p-4 border border-slate-700">
-            <h4 className="text-white font-semibold mb-4">Statistics Table</h4>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-700">
-                <p className="text-slate-300 text-sm font-medium mb-3">Central Tendency</p>
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Mean</span><span className="text-white font-mono">{formatNumber(stats.mean)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Median</span><span className="text-white font-mono">{formatNumber(stats.median)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Mode</span><span className="text-white font-mono">{formatNumber(stats.mode)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Trimmed Mean (5%)</span><span className="text-white font-mono">{formatNumber(stats.trimmed_mean)}</span></div>
-                </div>
-              </div>
-              <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-700">
-                <p className="text-slate-300 text-sm font-medium mb-3">Spread & Shape</p>
-                <div className="space-y-2 text-sm">
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Std Dev</span><span className="text-white font-mono">{formatNumber(stats.std)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Variance</span><span className="text-white font-mono">{formatNumber(stats.variance)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">IQR</span><span className="text-white font-mono">{formatNumber(stats.iqr)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Skewness</span><span className="text-white font-mono">{formatNumber(stats.skewness)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">Kurtosis</span><span className="text-white font-mono">{formatNumber(stats.kurtosis)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-slate-400">CV</span><span className="text-white font-mono">{formatNumber(stats.cv)}</span></div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4">
-              <p className="text-slate-300 text-sm font-medium mb-2">Percentile Profile</p>
-              <div className="bg-slate-900 rounded h-3 overflow-hidden flex border border-slate-700">
-                <div className="bg-blue-900/60" style={{ width: '25%' }} />
-                <div className="bg-blue-700/70" style={{ width: '25%' }} />
-                <div className="bg-cyan-500/80" style={{ width: '25%' }} />
-                <div className="bg-emerald-500/70" style={{ width: '25%' }} />
-              </div>
-              <div className="grid grid-cols-5 gap-2 mt-2 text-xs text-slate-400">
-                <div>P5: <span className="text-slate-200 font-mono">{formatNumber(stats.p05)}</span></div>
-                <div>P25: <span className="text-slate-200 font-mono">{formatNumber(stats.p25)}</span></div>
-                <div>P50: <span className="text-slate-200 font-mono">{formatNumber(stats.median)}</span></div>
-                <div>P75: <span className="text-slate-200 font-mono">{formatNumber(stats.p75)}</span></div>
-                <div>P95: <span className="text-slate-200 font-mono">{formatNumber(stats.p95)}</span></div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        <ErrorBoundary>
-          <ChartRenderer colName={column.name} colData={column.data} />
-        </ErrorBoundary>
-      </div>
-    );
-  };
-
-  const renderCategorical = (column) => {
-    const stats = column.data.stats || {};
-    const uniqueCount = Number(stats.unique_count) || 0;
-    const entropy = Number(stats.entropy);
-    const maxEntropy = uniqueCount > 1 ? Math.log(uniqueCount) : 0;
-    const entropyHint = !Number.isFinite(entropy)
-      ? 'Entropy unavailable'
-      : entropy < 0.25 * maxEntropy
-        ? 'Highly concentrated - one value dominates'
-        : entropy > 0.75 * maxEntropy
-          ? 'Well distributed - values are balanced'
-          : 'Moderately distributed';
-
-    return (
-      <div className="space-y-6">
-        {stats && (
-          <section className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-            <h4 className="text-white font-semibold mb-3">Categorical Summary</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
-                <p className="text-slate-400">Total categories count</p>
-                <p className="text-white font-semibold">{stats.unique_count ?? 0}</p>
-              </div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
-                <p className="text-slate-400">Top category</p>
-                <p className="text-white font-semibold">{stats.mode || 'N/A'}</p>
-                <p className="text-slate-300">{formatNumber(stats.mode_pct, 1)}%</p>
-              </div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
-                <p className="text-slate-400">Least common category</p>
-                <p className="text-white font-semibold">{stats.least_common || 'N/A'}</p>
-              </div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700 md:col-span-2">
-                <p className="text-slate-400">Shannon Entropy</p>
-                <p className="text-white font-semibold">{formatNumber(stats.entropy)}</p>
-                <p className="text-slate-300 mt-1">{entropyHint}</p>
-              </div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
-                <p className="text-slate-400">Imbalance ratio</p>
-                <p className="text-white font-semibold">{formatNumber(stats.imbalance_ratio)}</p>
-              </div>
-            </div>
-          </section>
-        )}
-
-        <ErrorBoundary>
-          <ChartRenderer colName={column.name} colData={column.data} />
-        </ErrorBoundary>
-      </div>
-    );
-  };
-
-  const renderBoolean = (column) => {
-    const stats = column.data.stats || {};
-
-    return (
-      <div className="space-y-6">
-        {stats && (
-          <section className="grid grid-cols-2 gap-4">
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">True Count</div>
-              <div className="text-lg font-semibold text-white">{stats.true_count || 0}</div>
-              <div className="text-sm text-gray-400">{formatNumber(stats.true_pct, 1)}%</div>
-            </div>
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">False Count</div>
-              <div className="text-lg font-semibold text-white">{stats.false_count || 0}</div>
-              <div className="text-sm text-gray-400">{formatNumber(100 - (Number(stats.true_pct) || 0), 1)}%</div>
-            </div>
-          </section>
-        )}
-
-        <ErrorBoundary>
-          <ChartRenderer colName={column.name} colData={column.data} />
-        </ErrorBoundary>
-      </div>
-    );
-  };
-
-  const renderDatetime = (column) => {
-    const stats = column.data.stats || {};
-
-    return (
-      <div className="space-y-6">
-        {stats && (
-          <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">Min Date</div>
-              <div className="text-lg font-semibold text-white">{stats.min?.split('T')[0] || stats.min_date?.split('T')[0]}</div>
-            </div>
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">Max Date</div>
-              <div className="text-lg font-semibold text-white">{stats.max?.split('T')[0] || stats.max_date?.split('T')[0]}</div>
-            </div>
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">Range</div>
-              <div className="text-lg font-semibold text-white">{stats.range_days} days</div>
-            </div>
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">Most Common Year</div>
-              <div className="text-lg font-semibold text-white">{stats.most_common_year}</div>
-            </div>
-          </section>
-        )}
-
-        <ErrorBoundary>
-          <ChartRenderer colName={column.name} colData={column.data} />
-        </ErrorBoundary>
-      </div>
-    );
-  };
-
-  const renderOther = (column) => {
-    return (
-      <div className="space-y-6">
-        {column.data?.stats && (
-          <section className="grid grid-cols-2 gap-4">
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">Unique Count</div>
-              <div className="text-lg font-semibold text-white">{column.data.stats.unique_count || 0}</div>
-            </div>
-            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-              <div className="text-sm text-gray-400">Uniqueness Ratio</div>
-              <div className="text-lg font-semibold text-white">{formatNumber(column.data.stats.uniqueness_ratio)}</div>
-            </div>
-          </section>
-        )}
-
-        <ErrorBoundary>
-          <ChartRenderer colName={column.name} colData={column.data} />
-        </ErrorBoundary>
-      </div>
-    );
-  };
-
-  const renderRightPanel = () => {
-    if (!selectedColumn) {
-      return (
-        <div className="flex items-center justify-center h-full">
-          <div className="text-gray-500 text-center">
-            <div className="text-6xl mb-4">##</div>
-            <p>Select a column to view its analysis</p>
-          </div>
-        </div>
-      );
-    }
-
-    const type = selectedColumn.classified_type;
-    const colData = univariateData[selectedColumn.name] || {};
-    const stats = colData.stats || {};
-    const totalRows = Number(colData.total_count ?? edaData?.overview?.shape?.[0] ?? 0);
-    const nonNullCount = Number(colData.non_null_count ?? totalRows - (colData.null_count || 0));
-    const nullCount = Number(colData.null_count ?? 0);
-    const nullPct = Number(colData.null_pct ?? selectedColumn.missing_pct ?? 0);
-    const uniqueCount = Number(selectedColumn.unique_count ?? stats.unique_count ?? 0);
-    const modeValue = stats.mode ?? 'N/A';
-    const approxMemoryKB = ((uniqueCount * 8) / 1024).toFixed(2);
-
-    return (
-      <div className="space-y-6">
-        {colData && (
-          <section className="bg-slate-800 p-4 rounded-lg border border-slate-700">
-            <h3 className="text-xl font-bold text-white mb-3">{selectedColumn.name}</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Data Type</p><p className="text-white font-semibold truncate">{selectedColumn.dtype || 'unknown'}</p></div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Classified As</p><span className={`px-2 py-1 text-xs font-medium rounded-full ${getTypeColor(type)}`}>{type.replace('_', ' ')}</span></div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Total Rows</p><p className="text-white font-semibold">{formatInt(totalRows)}</p></div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Non-Null Count</p><p className="text-white font-semibold">{formatInt(nonNullCount)}</p></div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Null Count + Null %</p><p className="text-white font-semibold">{formatInt(nullCount)} ({formatNumber(nullPct, 1)}%)</p></div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Unique Values</p><p className="text-white font-semibold">{formatInt(uniqueCount)}</p></div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Most Common Value</p><p className="text-white font-semibold truncate">{String(modeValue)}</p></div>
-              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Memory Usage (approx)</p><p className="text-white font-semibold">{approxMemoryKB} KB</p></div>
-            </div>
-          </section>
-        )}
-
-        {type === 'continuous_numeric' && renderContinuousNumeric({ ...selectedColumn, data: colData })}
-        {type === 'discrete_numeric' && renderContinuousNumeric({ ...selectedColumn, data: colData })}
-        {type === 'binary_numeric' && renderContinuousNumeric({ ...selectedColumn, data: colData })}
-        {type === 'categorical' && renderCategorical({ ...selectedColumn, data: colData })}
-        {type === 'boolean' && renderBoolean({ ...selectedColumn, data: colData })}
-        {type === 'datetime' && renderDatetime({ ...selectedColumn, data: colData })}
-        {(type === 'high_cardinality' || type === 'free_text') && renderOther({ ...selectedColumn, data: colData })}
-        {type === 'constant' && <div className="bg-slate-800 p-6 rounded-lg text-center text-gray-400 border border-slate-700">Constant column - all values are identical</div>}
-      </div>
-    );
-  };
+  let skewText = '';
+  if (Number.isFinite(skewness)) {
+    if (skewness > 1) skewText = '⚠️ Right-skewed distribution. Consider log transform before modeling.';
+    else if (skewness < -1) skewText = '⚠️ Left-skewed distribution. Consider reflect + log transform.';
+    else if (Math.abs(skewness) <= 0.5) skewText = '✅ Approximately symmetric distribution.';
+  }
+  const entropyText = Number.isFinite(entropy) && entropy < 0.5 ? `⚠️ Imbalanced categories. Top value accounts for ${fmt(modePct, 1)}% of data.` : '';
 
   return (
-    <div className="p-6 min-h-full">
-      <div className="flex h-[calc(100vh-10rem)] bg-slate-900 rounded-lg border border-slate-700 overflow-hidden">
-        {/* Left Panel - Column List */}
-        <div className="w-1/3 border-r border-slate-700 overflow-y-auto p-4">
-          <h2 className="text-lg font-semibold text-white mb-4">Columns</h2>
-          {renderColumnList()}
+    <div style={pageStyle}>
+      <div style={{ display: 'flex', gap: 12, minWidth: 0, width: '100%' }}>
+        <div style={{ flex: '0 0 32%', minWidth: 0, ...card, maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column' }}>
+          <h3 style={{ margin: 0, marginBottom: 10, color: '#f8fafc' }}>Columns</h3>
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search columns..."
+            style={{ width: '100%', border: '1px solid #334155', borderRadius: 8, background: '#1e293b', color: '#e2e8f0', padding: '8px 10px', marginBottom: 12 }}
+          />
+          <div style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
+            {Object.entries(groupedVisible).map(([groupName, rows]) => (
+              rows.length > 0 ? (
+                <div key={groupName} style={{ marginBottom: 12 }}>
+                  <div style={{ color: '#94a3b8', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>{groupName}</div>
+                  {rows.map((row) => {
+                    const isActive = selectedCol === row.column;
+                    const badge = typeColor(row.classified_type);
+                    return (
+                      <button
+                        key={row.column}
+                        type="button"
+                        onClick={() => setSelectedCol(row.column)}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          border: '1px solid #334155',
+                          borderLeft: isActive ? '4px solid #3b82f6' : '4px solid transparent',
+                          borderRadius: 8,
+                          background: isActive ? '#172554' : '#111827',
+                          color: '#e2e8f0',
+                          padding: 10,
+                          marginBottom: 6,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.column}</strong>
+                          <span style={{ background: badge.bg, color: badge.fg, borderRadius: 999, padding: '2px 8px', fontSize: 10 }}>{row.dtype}</span>
+                        </div>
+                        {Number(row.null_pct) > 0 && (
+                          <div style={{ marginTop: 4, color: '#f59e0b', fontSize: 11 }}>Null: {fmt(row.null_pct, 2)}%</div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null
+            ))}
+          </div>
+          {totalPages > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
+              <button type="button" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={safePage <= 0} style={{ border: '1px solid #334155', borderRadius: 8, padding: '6px 10px', background: '#1e293b', color: '#e2e8f0', cursor: safePage <= 0 ? 'not-allowed' : 'pointer', opacity: safePage <= 0 ? 0.5 : 1 }}>← Prev</button>
+              <span style={{ color: '#94a3b8', fontSize: 12 }}>Page {safePage + 1} of {totalPages}</span>
+              <button type="button" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1} style={{ border: '1px solid #334155', borderRadius: 8, padding: '6px 10px', background: '#1e293b', color: '#e2e8f0', cursor: safePage >= totalPages - 1 ? 'not-allowed' : 'pointer', opacity: safePage >= totalPages - 1 ? 0.5 : 1 }}>Next →</button>
+            </div>
+          )}
         </div>
 
-        {/* Right Panel - Analysis */}
-        <div className="w-2/3 overflow-y-auto p-4">
-          {renderRightPanel()}
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {selectedCol && (
+            <div style={card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0, color: '#f8fafc', fontSize: 24 }}>{selectedCol}</h3>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <span style={{ background: tColor.bg, color: tColor.fg, borderRadius: 999, padding: '4px 10px', fontSize: 12 }}>{classifiedType}</span>
+                  <span style={{ background: '#334155', color: '#e2e8f0', borderRadius: 999, padding: '4px 10px', fontSize: 12 }}>{dtype}</span>
+                </div>
+              </div>
+              <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Total Rows</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{totalRows.toLocaleString()}</div></div>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Non-Null</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{nonNull.toLocaleString()}</div></div>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Null Count</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{nullCount.toLocaleString()}</div></div>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Null %</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{fmt(nullPct, 2)}%</div></div>
+              </div>
+              <div style={{ marginTop: 8, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Unique Values</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{Number(rowInfo.unique_count || colStats.unique_count || 0).toLocaleString()}</div></div>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Mode/Top Value</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{String(colStats.mode ?? '-')}</div></div>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Std Dev</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{fmt(colStats.std)}</div></div>
+                <div style={card}><div style={{ color: '#94a3b8', fontSize: 12 }}>Mean</div><div style={{ color: '#f8fafc', fontWeight: 700 }}>{fmt(colStats.mean)}</div></div>
+              </div>
+            </div>
+          )}
+
+          {selectedCol && isNumeric && (
+            <div style={card}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 12 }}>
+                <div style={card}>
+                  <h4 style={{ margin: 0, marginBottom: 8, color: '#e2e8f0' }}>Central Tendency</h4>
+                  <div style={{ color: '#cbd5e1', fontSize: 13, lineHeight: 1.9 }}>
+                    <div>Mean: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.mean)}</strong></div>
+                    <div>Median: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.median)}</strong></div>
+                    <div>Std Dev: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.std)}</strong></div>
+                    <div>Variance: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.variance)}</strong></div>
+                  </div>
+                </div>
+                <div style={card}>
+                  <h4 style={{ margin: 0, marginBottom: 8, color: '#e2e8f0' }}>Distribution Shape</h4>
+                  <div style={{ color: '#cbd5e1', fontSize: 13, lineHeight: 1.9 }}>
+                    <div>Skewness: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.skewness)}</strong> <span style={{ color: '#94a3b8' }}>{colStats.skew_interpretation || ''}</span></div>
+                    <div>Kurtosis: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.kurtosis)}</strong></div>
+                    <div>IQR: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.iqr)}</strong></div>
+                    <div>CV: <strong style={{ color: '#f8fafc' }}>{fmt(colStats.cv, 2)}%</strong></div>
+                  </div>
+                </div>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <h4 style={{ margin: 0, marginBottom: 8, color: '#e2e8f0' }}>Percentiles</h4>
+                <div style={{ position: 'relative', height: 52, background: '#1e293b', borderRadius: 8, border: '1px solid #334155' }}>
+                  <div style={{ position: 'absolute', left: 20, right: 20, top: '50%', height: 4, background: '#334155', transform: 'translateY(-50%)' }} />
+                  {percentileMarker(5, 'P5', colStats.p05)}
+                  {percentileMarker(25, 'P25', colStats.p25)}
+                  {percentileMarker(50, 'P50', colStats.p50 ?? colStats.median)}
+                  {percentileMarker(75, 'P75', colStats.p75)}
+                  {percentileMarker(95, 'P95', colStats.p95)}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {selectedCol && colData && (
+            <div style={card}>
+              <h3 style={{ margin: 0, marginBottom: 8, color: '#f8fafc' }}>Chart — {selectedCol}</h3>
+              <ChartRenderer colName={selectedCol} colData={colData} />
+              {(skewText || entropyText) && (
+                <div style={{ marginTop: 10, color: '#cbd5e1', fontSize: 13 }}>
+                  {skewText ? <div>{skewText}</div> : null}
+                  {entropyText ? <div style={{ marginTop: 4 }}>{entropyText}</div> : null}
+                </div>
+              )}
+            </div>
+          )}
+
+          {selectedCol && targetCol && selectedCol !== targetCol && colData?.target_relationship && Object.keys(colData.target_relationship).length > 0 && (
+            <div style={card}>
+              <h3 style={{ margin: 0, marginBottom: 8, color: '#f8fafc' }}>Relationship with Target: {targetCol}</h3>
+              <div style={{ color: '#cbd5e1', fontSize: 13, lineHeight: 1.9 }}>
+                <div>Method: <strong style={{ color: '#f8fafc' }}>{colData.target_relationship.method || '-'}</strong></div>
+                <div>Correlation: <strong style={{ color: '#f8fafc' }}>{fmt(colData.target_relationship.correlation)}</strong></div>
+                <div>P-value: <strong style={{ color: '#f8fafc' }}>{fmt(colData.target_relationship.p_value, 4)}</strong></div>
+                <div>
+                  {colData.target_relationship.significant
+                    ? '✅ Statistically significant relationship (p < 0.05)'
+                    : 'ℹ️ No significant relationship detected'}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
-};
-
-export default Univariate;
+}

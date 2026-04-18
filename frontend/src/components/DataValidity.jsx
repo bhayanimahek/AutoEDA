@@ -7,7 +7,7 @@ const DataValidity = ({ edaData }) => {
   
   if (!validityData) {
     return (
-      <div className="p-6 min-h-full">
+      <div className="p-6 min-h-full" style={{ padding: 24, minWidth: 0, width: '100%' }}>
         <div className="flex items-center justify-center min-h-full">
           <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
             <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
@@ -113,7 +113,7 @@ const DataValidity = ({ edaData }) => {
   };
 
   return (
-    <div className="p-6 min-h-full space-y-6">
+    <div className="p-6 min-h-full space-y-6" style={{ padding: 24, minWidth: 0, width: '100%' }}>
       {/* Quality Score */}
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}

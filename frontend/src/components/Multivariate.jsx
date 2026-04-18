@@ -10,7 +10,7 @@ export default function Multivariate({ data, targetCol }) {
   const [activeMatrix, setActiveMatrix] = useState('pearson')
 
   if (!data) return (
-    <div className="p-6 min-h-full text-center text-slate-500">Correlation data not yet available</div>
+    <div className="p-6 min-h-full text-center text-slate-500" style={{ padding: 24, minWidth: 0, width: '100%' }}>Correlation data not yet available</div>
   )
 
   const matrixData = data[activeMatrix]
@@ -27,7 +27,7 @@ export default function Multivariate({ data, targetCol }) {
   }
 
   return (
-    <div className="p-6 min-h-full space-y-8">
+    <div className="p-6 min-h-full space-y-8" style={{ padding: 24, minWidth: 0, width: '100%' }}>
       <div>
         <h2 className="text-xl font-bold text-white mb-1">Correlations</h2>
         <p className="text-slate-400 text-sm">Methods used: {(data.method_used || []).join(', ') || 'none'}</p>
@@ -45,8 +45,8 @@ export default function Multivariate({ data, targetCol }) {
 
       {/* Heatmap as HTML table */}
       {hasMatrix && columns.length > 0 ? (
-        <div className="overflow-auto rounded-lg border border-slate-700">
-          <table className="text-xs border-collapse w-full">
+        <div className="overflow-auto rounded-lg border border-slate-700" style={{ overflowX: 'auto', width: '100%' }}>
+          <table className="text-xs border-collapse w-full" style={{ width: '100%', tableLayout: 'auto' }}>
             <thead>
               <tr>
                 <th className="bg-slate-800 p-2 text-slate-400 font-normal sticky left-0 z-10 border border-slate-700"></th>
