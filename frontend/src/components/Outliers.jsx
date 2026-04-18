@@ -22,6 +22,7 @@ import { AlertTriangle, Info } from 'lucide-react';
 
 const Outliers = ({ edaData }) => {
   const outliers = edaData?.outliers || {};
+  const univariate = edaData?.univariate || {};
   const hasOutlierError = Boolean(outliers?.error);
 
   const topOutlierRows = useMemo(
@@ -129,6 +130,55 @@ const Outliers = ({ edaData }) => {
     }));
   }, [anomalyScores]);
 
+  const formatNum = (value, digits = 3) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    return n.toFixed(digits);
+  };
+
+  const clampPct = (value) => Math.max(0, Math.min(100, value));
+
+  const getPositionPct = (value, min, max) => {
+    const v = Number(value);
+    const minV = Number(min);
+    const maxV = Number(max);
+    if (!Number.isFinite(v) || !Number.isFinite(minV) || !Number.isFinite(maxV) || maxV <= minV) return 0;
+    return clampPct(((v - minV) / (maxV - minV)) * 100);
+  };
+
+  const perFeatureOutlierCards = useMemo(() => {
+    const numericCols = Array.isArray(outliers.numeric_columns_used) ? outliers.numeric_columns_used : [];
+    if (numericCols.length === 0) return [];
+
+    const cards = numericCols
+      .map((colName) => {
+        const colUni = univariate?.[colName];
+        const stats = colUni?.stats || {};
+        const chartData = colUni?.chart_data || {};
+        const box = chartData?.box || {};
+        const histogram = chartData?.histogram || {};
+
+        const iqrOutlierCount = Number(stats.iqr_outlier_count) || 0;
+        const totalCount = Number(colUni?.non_null_count) || 0;
+        const outlierPct = totalCount > 0 ? (iqrOutlierCount / totalCount) * 100 : 0;
+
+        return {
+          colName,
+          stats,
+          chartData,
+          box,
+          histogram,
+          iqrOutlierCount,
+          outlierPct,
+          hasBox: Number.isFinite(Number(box.min)) && Number.isFinite(Number(box.max)),
+        };
+      })
+      .filter((card) => card?.chartData && Object.keys(card.chartData).length > 0)
+      .sort((a, b) => b.iqrOutlierCount - a.iqrOutlierCount);
+
+    return cards.slice(0, 8);
+  }, [outliers.numeric_columns_used, univariate]);
+
   // Prepare table columns
   const tableColumns = useMemo(() => {
     if (topOutlierRows.length === 0) return [];
@@ -156,27 +206,29 @@ const Outliers = ({ edaData }) => {
 
   if (hasOutlierError) {
     return (
-      <div className="flex items-center justify-center min-h-full bg-slate-900">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="bg-yellow-50 border-2 border-yellow-200 rounded-lg p-8 text-center max-w-md"
-        >
-          <AlertTriangle className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-yellow-800 mb-2">
-            Outlier Detection Error
-          </h3>
-          <p className="text-yellow-700">
-            {outliers.error}
-          </p>
-        </motion.div>
+      <div className="p-6 min-h-full bg-slate-900">
+        <div className="flex items-center justify-center min-h-full">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="bg-yellow-50 border-2 border-yellow-200 rounded-lg p-8 text-center max-w-md"
+          >
+            <AlertTriangle className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
+            <h3 className="text-xl font-bold text-yellow-800 mb-2">
+              Outlier Detection Error
+            </h3>
+            <p className="text-yellow-700">
+              {outliers.error}
+            </p>
+          </motion.div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 p-6 bg-slate-900 min-h-full">
+    <div className="p-6 min-h-full space-y-6 bg-slate-900">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -300,6 +352,136 @@ const Outliers = ({ edaData }) => {
             </ResponsiveContainer>
           </div>
         </motion.div>
+      )}
+
+      {outliers && perFeatureOutlierCards.length > 0 && (
+        <section>
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.35 }}
+            className="space-y-4"
+          >
+            <div className="bg-slate-800 rounded-lg p-4 border border-slate-700">
+              <h3 className="text-lg font-semibold text-white">Per-Feature Outlier Analysis</h3>
+              <p className="text-slate-400 text-sm">Top {perFeatureOutlierCards.length} numeric features by IQR outlier count</p>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {perFeatureOutlierCards.map((feature) => {
+                const minV = Number(feature.box?.min);
+                const maxV = Number(feature.box?.max);
+                const q1 = Number(feature.box?.q1);
+                const median = Number(feature.box?.median);
+                const q3 = Number(feature.box?.q3);
+                const outliersList = Array.isArray(feature.box?.outliers) ? feature.box.outliers : [];
+                const lowerFence = Number(feature.stats?.iqr_lower_fence);
+                const upperFence = Number(feature.stats?.iqr_upper_fence);
+                const edges = Array.isArray(feature.histogram?.bin_edges) ? feature.histogram.bin_edges : [];
+                const counts = Array.isArray(feature.histogram?.counts) ? feature.histogram.counts : [];
+                const miniHistData = counts.map((count, idx) => {
+                  const left = Number(edges[idx]);
+                  const right = Number(edges[idx + 1]);
+                  const center = Number.isFinite(left) && Number.isFinite(right) ? (left + right) / 2 : idx;
+                  const outsideFence = Number.isFinite(lowerFence) && Number.isFinite(upperFence) && Number.isFinite(center)
+                    ? (center < lowerFence || center > upperFence)
+                    : false;
+                  return { idx, count: Number(count) || 0, outsideFence };
+                });
+
+                return (
+                  <div key={feature.colName} className="bg-slate-800 rounded-lg border border-slate-700 p-4 space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <h4 className="text-white font-semibold truncate">{feature.colName}</h4>
+                      <span className="px-2 py-1 rounded-full text-xs font-medium bg-amber-900/40 text-amber-300 border border-amber-700/40">
+                        IQR Outliers: {feature.iqrOutlierCount.toLocaleString()}
+                      </span>
+                    </div>
+
+                    {feature.hasBox && (
+                      <div className="space-y-3">
+                        <div className="relative h-14 bg-slate-900/70 border border-slate-700 rounded">
+                          <div
+                            className="absolute top-1/2 h-0.5 bg-slate-500"
+                            style={{
+                              left: `${getPositionPct(minV, minV, maxV)}%`,
+                              width: `${Math.max(0.5, getPositionPct(maxV, minV, maxV) - getPositionPct(minV, minV, maxV))}%`,
+                              transform: 'translateY(-50%)'
+                            }}
+                          />
+                          <div
+                            className="absolute top-1/2 h-7 bg-blue-500/70 border border-blue-300/70 rounded"
+                            style={{
+                              left: `${getPositionPct(q1, minV, maxV)}%`,
+                              width: `${Math.max(1, getPositionPct(q3, minV, maxV) - getPositionPct(q1, minV, maxV))}%`,
+                              transform: 'translateY(-50%)'
+                            }}
+                          />
+                          <div
+                            className="absolute top-2 bottom-2 w-0.5 bg-white"
+                            style={{ left: `${getPositionPct(median, minV, maxV)}%` }}
+                          />
+                          {outliersList.slice(0, 15).map((outlierValue, outlierIdx) => (
+                            <span
+                              key={`${feature.colName}-outlier-${outlierIdx}`}
+                              className="absolute top-1/2 w-1.5 h-1.5 bg-red-500 rounded-full"
+                              style={{
+                                left: `${getPositionPct(outlierValue, minV, maxV)}%`,
+                                transform: 'translate(-50%, -50%)'
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-5 gap-1 text-[11px] text-slate-300">
+                          <div>Min: <span className="font-mono">{formatNum(minV, 2)}</span></div>
+                          <div>Q1: <span className="font-mono">{formatNum(q1, 2)}</span></div>
+                          <div>Median: <span className="font-mono">{formatNum(median, 2)}</span></div>
+                          <div>Q3: <span className="font-mono">{formatNum(q3, 2)}</span></div>
+                          <div>Max: <span className="font-mono">{formatNum(maxV, 2)}</span></div>
+                        </div>
+                      </div>
+                    )}
+
+                    {miniHistData.length > 0 && (
+                      <div className="h-24">
+                        <ResponsiveContainer width="100%" height={100}>
+                          <BarChart data={miniHistData} margin={{ top: 2, right: 0, bottom: 2, left: 0 }}>
+                            <Tooltip
+                              content={({ active, payload }) => {
+                                if (!active || !payload?.length) return null;
+                                const d = payload[0].payload;
+                                return (
+                                  <div className="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-xs text-slate-200">
+                                    <p>Bin #{d.idx + 1}</p>
+                                    <p>Count: {d.count}</p>
+                                    <p>{d.outsideFence ? 'Outside IQR fence' : 'Inside IQR fence'}</p>
+                                  </div>
+                                );
+                              }}
+                            />
+                            <Bar dataKey="count" radius={[1, 1, 0, 0]}>
+                              {miniHistData.map((bin, binIdx) => (
+                                <Cell key={`${feature.colName}-bin-${binIdx}`} fill={bin.outsideFence ? '#ef4444' : '#3b82f6'} />
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-xs">
+                      <div className="bg-slate-900/60 border border-slate-700 rounded p-2 text-slate-300">Mean: <span className="text-white font-mono">{formatNum(feature.stats?.mean)}</span></div>
+                      <div className="bg-slate-900/60 border border-slate-700 rounded p-2 text-slate-300">Std: <span className="text-white font-mono">{formatNum(feature.stats?.std)}</span></div>
+                      <div className="bg-slate-900/60 border border-slate-700 rounded p-2 text-slate-300">IQR: <span className="text-white font-mono">{formatNum(feature.stats?.iqr)}</span></div>
+                      <div className="bg-slate-900/60 border border-slate-700 rounded p-2 text-slate-300">Outliers: <span className="text-white font-mono">{feature.iqrOutlierCount.toLocaleString()}</span></div>
+                      <div className="bg-slate-900/60 border border-slate-700 rounded p-2 text-slate-300">Outlier %: <span className="text-white font-mono">{formatNum(feature.outlierPct, 2)}%</span></div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </motion.div>
+        </section>
       )}
 
       {/* Section 3: Anomaly Score Distribution */}

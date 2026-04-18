@@ -16,15 +16,17 @@ const AIChat = ({ edaData }) => {
   // Check for error or empty data
   if (!edaData) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
-          <Bot className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-yellow-800 mb-2">
-            Chat Unavailable
-          </h3>
-          <p className="text-yellow-700">
-            Please upload a dataset first to access the AI chat assistant.
-          </p>
+      <div className="p-6 min-h-full">
+        <div className="flex items-center justify-center min-h-full">
+          <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
+            <Bot className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
+            <h3 className="text-xl font-bold text-yellow-800 mb-2">
+              Chat Unavailable
+            </h3>
+            <p className="text-yellow-700">
+              Please upload a dataset first to access the AI chat assistant.
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -214,7 +216,8 @@ const AIChat = ({ edaData }) => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-900">
+    <div className="p-6 min-h-full">
+      <div className="flex flex-col h-[calc(100vh-10rem)] bg-slate-900 rounded-lg border border-slate-700">
       {/* Messages Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 ? (
@@ -361,6 +364,7 @@ const AIChat = ({ edaData }) => {
         <div className="text-xs text-gray-500 mt-2 text-center">
           Press Enter to send, Shift+Enter for new line
         </div>
+      </div>
       </div>
     </div>
   );

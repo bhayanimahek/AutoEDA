@@ -1,19 +1,23 @@
 ﻿import { useState } from 'react'
 import {
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, Cell
+  ResponsiveContainer, Cell, BarChart, Bar, Legend
 } from 'recharts'
 
-export default function Multivariate({ data }) {
+const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#22c55e']
+
+export default function Multivariate({ data, targetCol }) {
   const [activeMatrix, setActiveMatrix] = useState('pearson')
 
   if (!data) return (
-    <div className="p-8 text-center text-slate-500">Correlation data not yet available</div>
+    <div className="p-6 min-h-full text-center text-slate-500">Correlation data not yet available</div>
   )
 
   const matrixData = data[activeMatrix]
   const hasMatrix = matrixData && typeof matrixData === 'object' && !matrixData.error && Object.keys(matrixData).length > 0
   const columns = hasMatrix ? Object.keys(matrixData) : []
+  const featureVsTarget = data?.feature_vs_target || {}
+  const featureVsTargetEntries = Object.entries(featureVsTarget || {})
 
   function getColor(val) {
     if (val == null || isNaN(val)) return '#334155'
@@ -23,7 +27,7 @@ export default function Multivariate({ data }) {
   }
 
   return (
-    <div className="p-6 space-y-8">
+    <div className="p-6 min-h-full space-y-8">
       <div>
         <h2 className="text-xl font-bold text-white mb-1">Correlations</h2>
         <p className="text-slate-400 text-sm">Methods used: {(data.method_used || []).join(', ') || 'none'}</p>
@@ -127,6 +131,113 @@ export default function Multivariate({ data }) {
             </ScatterChart>
           </ResponsiveContainer>
         </div>
+      )}
+
+      {data && featureVsTargetEntries.length > 0 && (
+        <section className="space-y-4">
+          <div className="bg-slate-800/60 border border-slate-700 rounded-lg p-4">
+            <h3 className="text-white font-semibold">Feature vs Target Analysis</h3>
+            <h4 className="text-white font-semibold mt-1">How Each Feature Relates to Target: {targetCol || 'target'}</h4>
+            <p className="text-slate-300 text-sm mt-1">
+              These charts show whether feature distributions differ across target classes — a clear separation indicates high predictive power
+            </p>
+            {targetCol && <p className="text-slate-400 text-xs mt-2">Suggested target: {targetCol}</p>}
+          </div>
+
+          <div className="space-y-4">
+            {featureVsTargetEntries.map(([feature, featureData], featureIndex) => {
+              if (!featureData || typeof featureData !== 'object') return null
+
+              if (featureData.type === 'numeric_by_class') {
+                const classes = Object.entries(featureData.classes || {})
+                if (classes.length === 0) return null
+
+                const firstClassBins = classes[0][1]?.bin_centers || []
+                const histogramData = firstClassBins.map((binCenter, idx) => {
+                  const row = { bin: Number(binCenter).toFixed(3) }
+                  classes.forEach(([className, classPayload]) => {
+                    row[className] = Number(classPayload?.counts?.[idx] ?? 0)
+                  })
+                  return row
+                })
+
+                return (
+                  <div key={`${feature}-${featureIndex}`} className="bg-slate-800 rounded-lg border border-slate-700 p-4">
+                    <h4 className="text-white text-sm font-semibold mb-3">{feature} distribution by {targetCol || 'target'}</h4>
+                    <ResponsiveContainer width="100%" height={280}>
+                      <BarChart data={histogramData} margin={{ top: 10, right: 20, bottom: 40, left: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                        <XAxis dataKey="bin" tick={{ fill: '#94a3b8', fontSize: 10 }} angle={-20} textAnchor="end" interval="preserveStartEnd" />
+                        <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                        <Tooltip content={({ active, payload, label }) => {
+                          if (!active || !payload?.length) return null
+                          return (
+                            <div className="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-xs text-slate-200">
+                              <p>Bin center: {label}</p>
+                              {payload.map((p, i) => (
+                                <p key={i} style={{ color: p.color }}>{p.name}: {Number(p.value).toLocaleString()}</p>
+                              ))}
+                            </div>
+                          )
+                        }} />
+                        <Legend />
+                        {classes.map(([className], idx) => (
+                          <Bar
+                            key={className}
+                            dataKey={className}
+                            name={className}
+                            fill={COLORS[idx % COLORS.length]}
+                            opacity={0.6}
+                          />
+                        ))}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )
+              }
+
+              if (featureData.type === 'categorical_by_class') {
+                const categories = featureData.index || []
+                const classEntries = Object.entries(featureData.classes || {})
+                if (categories.length === 0 || classEntries.length === 0) return null
+
+                const stackedData = categories.map((category, idx) => {
+                  const row = { value: String(category) }
+                  classEntries.forEach(([className, values]) => {
+                    row[className] = Number(values?.[idx] ?? 0)
+                  })
+                  return row
+                })
+
+                return (
+                  <div key={`${feature}-${featureIndex}`} className="bg-slate-800 rounded-lg border border-slate-700 p-4">
+                    <h4 className="text-white text-sm font-semibold mb-3">{feature} vs {targetCol || 'target'}</h4>
+                    <ResponsiveContainer width="100%" height={280}>
+                      <BarChart data={stackedData} margin={{ top: 10, right: 20, bottom: 40, left: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                        <XAxis dataKey="value" tick={{ fill: '#94a3b8', fontSize: 10 }} angle={-20} textAnchor="end" interval="preserveStartEnd" />
+                        <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                        <Tooltip />
+                        <Legend />
+                        {classEntries.map(([className], idx) => (
+                          <Bar
+                            key={className}
+                            dataKey={className}
+                            stackId="featureTarget"
+                            name={className}
+                            fill={COLORS[idx % COLORS.length]}
+                          />
+                        ))}
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )
+              }
+
+              return null
+            })}
+          </div>
+        </section>
       )}
     </div>
   )

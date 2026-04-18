@@ -81,7 +81,7 @@ const Insights = ({ edaData }) => {
   // Loading skeleton
   if (isLoading) {
     return (
-      <div className="space-y-6 p-6 bg-slate-900 min-h-full">
+      <div className="p-6 min-h-full space-y-6 bg-slate-900">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -231,7 +231,7 @@ const Insights = ({ edaData }) => {
   };
 
   return (
-    <div className="space-y-6 p-6 bg-slate-900 min-h-full">
+    <div className="p-6 min-h-full space-y-6 bg-slate-900">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}

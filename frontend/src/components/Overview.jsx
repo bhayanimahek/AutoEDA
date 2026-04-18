@@ -31,15 +31,17 @@ const Overview = ({ edaData }) => {
   // Check for error or empty data
   if (!edaData || edaData.error) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
-          <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-yellow-800 mb-2">
-            Overview Data Unavailable
-          </h3>
-          <p className="text-yellow-700">
-            {edaData?.error || 'No overview data available. Please upload a dataset to see the analysis.'}
-          </p>
+      <div className="p-6 min-h-full">
+        <div className="flex items-center justify-center min-h-full">
+          <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
+            <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
+            <h3 className="text-xl font-bold text-yellow-800 mb-2">
+              Overview Data Unavailable
+            </h3>
+            <p className="text-yellow-700">
+              {edaData?.error || 'No overview data available. Please upload a dataset to see the analysis.'}
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -152,6 +154,85 @@ const Overview = ({ edaData }) => {
       statusIcon: validityInfo?.quality_score >= 80 ? CheckCircle : validityInfo?.quality_score >= 60 ? AlertCircle : XCircle,
     },
   ];
+
+  const totalRows = Number(overview?.shape?.[0]) || 0;
+  const missingColumnsCount = columns.filter((col) => Number(col.missing_pct) > 0).length;
+  const constantColumns = columns.filter((col) => col.classified_type === 'constant');
+  const highCardinalityColumns = columns.filter((col) => {
+    const uniqueCount = Number(col.unique_count) || 0;
+    return totalRows > 0 && (uniqueCount / totalRows) > 0.9;
+  });
+
+  const targetColName = targetInfo?.suggested_target;
+  const targetUni = targetColName ? edaData?.univariate?.[targetColName] : null;
+  const targetCounts = targetUni?.chart_data?.counts || [];
+  const sortedTargetCounts = [...targetCounts].sort((a, b) => b - a);
+  const classRatio = sortedTargetCounts.length >= 2 && Number(sortedTargetCounts[1]) > 0
+    ? Number(sortedTargetCounts[0]) / Number(sortedTargetCounts[1])
+    : null;
+
+  const likelyWrongTypeColumns = columns.filter((col) => {
+    const dtype = String(col.dtype || '').toLowerCase();
+    const classifiedType = String(col.classified_type || '').toLowerCase();
+    if (dtype.includes('object') && ['continuous_numeric', 'discrete_numeric', 'binary_numeric'].includes(classifiedType)) return true;
+    if ((dtype.includes('int') || dtype.includes('float')) && ['categorical', 'free_text'].includes(classifiedType)) return true;
+    return false;
+  });
+
+  const outlierCount = Number(edaData?.outliers?.outlier_count) || 0;
+  const outlierPct = Number(edaData?.outliers?.outlier_pct) || (totalRows > 0 ? (outlierCount / totalRows) * 100 : 0);
+  const isLargeDataset = totalRows > 20000 || Number(overview?.memory_mb) > 200;
+
+  const classBalanceCheck = {
+    title: 'Class balance',
+    status: classRatio ? (classRatio > 3 ? 'warn' : 'pass') : 'warn',
+    description: classRatio ? (classRatio > 3 ? `Imbalanced — ratio ${classRatio.toFixed(2)}:1` : 'Balanced') : 'Balance unavailable',
+  };
+
+  const basicChecks = [
+    {
+      title: 'No duplicate rows',
+      status: duplicateRows > 0 ? 'fail' : 'pass',
+      description: duplicateRows > 0 ? `${duplicateRows.toLocaleString()} duplicates found` : 'No duplicates',
+    },
+    {
+      title: 'Missing values',
+      status: missingColumnsCount > 0 ? 'warn' : 'pass',
+      description: missingColumnsCount > 0 ? `${missingColumnsCount} columns have missing values` : 'Dataset is complete',
+    },
+    {
+      title: 'Constant columns',
+      status: constantColumns.length > 0 ? 'warn' : 'pass',
+      description: constantColumns.length > 0 ? `${constantColumns.map((c) => c.name).slice(0, 3).join(', ')} are constant (zero variance)` : 'None found',
+    },
+    {
+      title: 'High cardinality',
+      status: highCardinalityColumns.length > 0 ? 'warn' : 'pass',
+      description: highCardinalityColumns.length > 0 ? `${highCardinalityColumns.map((c) => c.name).slice(0, 3).join(', ')} have >90% unique values (possible IDs)` : 'None found',
+    },
+    ...(taskType === 'classification' ? [classBalanceCheck] : []),
+    {
+      title: 'Data types',
+      status: likelyWrongTypeColumns.length > 0 ? 'warn' : 'pass',
+      description: likelyWrongTypeColumns.length > 0 ? `${likelyWrongTypeColumns.length} columns may have wrong types` : 'All columns correctly typed',
+    },
+    {
+      title: 'Outliers',
+      status: outlierCount > 0 ? 'warn' : 'pass',
+      description: `${outlierCount.toLocaleString()} multivariate outliers (${outlierPct.toFixed(1)}%)`,
+    },
+    {
+      title: 'Large dataset',
+      status: isLargeDataset ? 'warn' : 'pass',
+      description: isLargeDataset ? 'Large dataset — some analyses sampled' : 'Dataset fits in memory',
+    },
+  ];
+
+  const checkStyle = {
+    pass: { icon: '✅', className: 'border-emerald-600/50 bg-emerald-950/20' },
+    warn: { icon: '⚠️', className: 'border-amber-600/50 bg-amber-950/20' },
+    fail: { icon: '❌', className: 'border-red-600/50 bg-red-950/20' },
+  };
 
   // Filter columns based on search
   const filteredColumns = useMemo(() => {
@@ -304,7 +385,7 @@ const Overview = ({ edaData }) => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="p-6 min-h-full space-y-6">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -416,6 +497,65 @@ const Overview = ({ edaData }) => {
           );
         })}
       </div>
+
+      {edaData && (
+        <section className="bg-slate-800 rounded-lg border border-slate-700 p-6 space-y-4">
+          <div>
+            <h3 className="text-lg font-semibold text-white">Basic Dataset Checks</h3>
+            <p className="text-slate-400 text-sm mt-1">Quick sanity checks before modeling</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {basicChecks.map((check) => {
+              const style = checkStyle[check.status] || checkStyle.pass;
+              return (
+                <div key={check.title} className={`rounded-lg border p-4 ${style.className}`}>
+                  <div className="flex items-start gap-3">
+                    <span className="text-lg leading-none">{style.icon}</span>
+                    <div>
+                      <p className="font-semibold text-white">{check.title}</p>
+                      <p className="text-sm text-slate-300 mt-1">{check.description}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {edaData && (
+        <section className="bg-slate-800 rounded-lg border border-slate-700 p-6">
+          <h3 className="text-lg font-semibold text-white mb-4">Dataset Snapshot</h3>
+          {Array.isArray(overview?.sample_rows) && overview.sample_rows.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-700">
+                <thead className="bg-slate-700">
+                  <tr>
+                    {(overview?.column_names || Object.keys(overview.sample_rows[0] || {})).slice(0, 12).map((columnName) => (
+                      <th key={columnName} className="px-3 py-2 text-left text-xs font-medium text-slate-300 uppercase tracking-wider">
+                        {columnName}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-700">
+                  {overview.sample_rows.slice(0, 5).map((row, rowIdx) => (
+                    <tr key={`snapshot-row-${rowIdx}`} className="hover:bg-slate-700/40">
+                      {(overview?.column_names || Object.keys(row || {})).slice(0, 12).map((columnName) => (
+                        <td key={`${rowIdx}-${columnName}`} className="px-3 py-2 text-xs text-slate-200 whitespace-nowrap max-w-40 overflow-hidden text-ellipsis">
+                          {String(row?.[columnName] ?? '')}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-400">No sample rows available.</p>
+          )}
+        </section>
+      )}
 
       {/* Column Summary Table */}
       <motion.div

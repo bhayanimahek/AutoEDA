@@ -1,7 +1,7 @@
 ﻿import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, ScatterChart, Scatter, Cell, PieChart, Pie, Legend,
-  AreaChart, Area, ReferenceLine
+  ComposedChart, AreaChart, Area, ReferenceLine
 } from 'recharts'
 
 const COLORS = ['#3b82f6','#6366f1','#8b5cf6','#ec4899','#10b981','#f59e0b','#ef4444','#06b6d4']
@@ -54,14 +54,15 @@ export default function ChartRenderer({ colName, colData }) {
     return (
       <div className="space-y-4">
         {/* Stats row */}
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
           {[
-            ['Mean', s.mean],
-            ['Median', s.median],
-            ['Std Dev', s.std],
-            ['Skewness', s.skewness]
-          ].map(([label, val]) => (
-            <div key={label} className="bg-slate-800 rounded p-2 text-center">
+            ['Mean', s.mean, 'bg-slate-800'],
+            ['Median', s.median, 'bg-slate-800'],
+            ['Std Dev', s.std, 'bg-slate-800'],
+            ['Skewness', s.skewness, 'bg-slate-800'],
+            ['Z-Score Outliers', colData.stats?.zscore_outliers ?? chart_data?.zscore_outliers ?? 0, (colData.stats?.zscore_outliers ?? chart_data?.zscore_outliers ?? 0) > 0 ? 'bg-amber-900/40 border border-amber-700/40' : 'bg-green-900/40 border border-green-700/40']
+          ].map(([label, val, cardClass]) => (
+            <div key={label} className={`${cardClass} rounded p-2 text-center`}>
               <p className="text-slate-400 text-xs">{label}</p>
               <p className="text-white text-sm font-semibold">{val != null ? Number(val).toFixed(3) : '—'}</p>
             </div>
@@ -106,22 +107,57 @@ export default function ChartRenderer({ colName, colData }) {
               ))}
             </div>
             {s.iqr_outlier_count > 0 && (
-              <p className="text-amber-400 text-xs mt-2">?? {s.iqr_outlier_count} IQR outliers detected (below {Number(fenceMin).toFixed(2)} or above {Number(fenceMax).toFixed(2)})</p>
+              <p className="text-amber-400 text-xs mt-2">IQR outliers detected: {s.iqr_outlier_count} (below {Number(fenceMin).toFixed(2)} or above {Number(fenceMax).toFixed(2)})</p>
             )}
           </div>
+        )}
+
+        {/* Cumulative Distribution */}
+        {chart_data?.cumulative?.x?.length > 0 && chart_data?.cumulative?.y?.length > 0 && (
+          <section>
+            <p className="text-slate-400 text-xs mb-2">Cumulative Distribution — {colName}</p>
+            <ResponsiveContainer width="100%" height={220}>
+              <AreaChart
+                data={chart_data.cumulative.x.map((xVal, i) => ({
+                  x: Number(xVal),
+                  cumulativePct: Number(chart_data.cumulative.y[i] ?? 0) * 100
+                }))}
+                margin={{ top: 5, right: 12, bottom: 20, left: 10 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                <XAxis dataKey="x" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} domain={[0, 100]} />
+                <Tooltip content={({ active, payload }) => {
+                  if (!active || !payload?.length) return null
+                  const d = payload[0].payload
+                  return (
+                    <div className="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-xs text-slate-200">
+                      <p>Value: {Number(d.x).toFixed(3)}</p>
+                      <p>Cumulative: {Number(d.cumulativePct).toFixed(2)}%</p>
+                    </div>
+                  )
+                }} />
+                <ReferenceLine y={25} stroke="#64748b" strokeDasharray="4 2" label={{ value: '25%', fill: '#94a3b8', fontSize: 9 }} />
+                <ReferenceLine y={50} stroke="#64748b" strokeDasharray="4 2" label={{ value: '50%', fill: '#94a3b8', fontSize: 9 }} />
+                <ReferenceLine y={75} stroke="#64748b" strokeDasharray="4 2" label={{ value: '75%', fill: '#94a3b8', fontSize: 9 }} />
+                <ReferenceLine y={90} stroke="#64748b" strokeDasharray="4 2" label={{ value: '90%', fill: '#94a3b8', fontSize: 9 }} />
+                <Area type="monotone" dataKey="cumulativePct" stroke="#22d3ee" fill="#22d3ee33" strokeWidth={2} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </section>
         )}
 
         {/* Normality */}
         {s.normality && s.normality.test !== 'none' && s.normality.test !== 'failed' && (
           <div className={`text-xs px-3 py-2 rounded ${s.normality.is_normal ? 'bg-green-900/40 text-green-400' : 'bg-amber-900/40 text-amber-400'}`}>
-            {s.normality.is_normal ? '? Normally distributed' : '?? Not normally distributed'} ({s.normality.test}, p={s.normality.p_value})
+            {s.normality.is_normal ? 'Normally distributed' : 'Not normally distributed'} ({s.normality.test}, p={s.normality.p_value})
           </div>
         )}
 
         {/* Transform suggestion */}
         {s.transform_suggestion && s.transform_suggestion !== 'No transform needed' && (
           <div className="text-xs px-3 py-2 rounded bg-blue-900/30 text-blue-300">
-            ?? {s.transform_suggestion} — {s.skew_interpretation}
+            Suggestion: {s.transform_suggestion} - {s.skew_interpretation}
           </div>
         )}
       </div>
@@ -162,34 +198,65 @@ export default function ChartRenderer({ colName, colData }) {
     if (chart_data.others_count > 0) {
       data.push({ label: 'Others', fullLabel: 'Others', count: chart_data.others_count, pct: 0 })
     }
+    const paretoData = labels.map((label, idx) => ({
+      label: String(label).length > 22 ? String(label).slice(0, 22) + '…' : String(label),
+      fullLabel: String(label),
+      count: counts[idx] ?? 0,
+      pct: pcts[idx] ?? 0,
+      cumulativePct: Number(chart_data.cumulative_pct?.[idx] ?? 0)
+    }))
     // Sort descending
     data.sort((a, b) => b.count - a.count)
+    paretoData.sort((a, b) => b.count - a.count)
     const height = Math.max(200, data.length * 32 + 60)
 
     return (
-      <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={data} layout="vertical" margin={{ top: 5, right: 60, bottom: 5, left: 120 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#334155" horizontal={false} />
-          <XAxis type="number" tick={{ fill: '#94a3b8', fontSize: 10 }} />
-          <YAxis type="category" dataKey="label" tick={{ fill: '#94a3b8', fontSize: 11 }} width={115} />
-          <Tooltip content={({ active, payload }) => {
-            if (!active || !payload?.length) return null
-            const d = payload[0].payload
-            return (
-              <div className="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-xs text-slate-200">
-                <p className="font-medium">{d.fullLabel}</p>
-                <p>Count: {d.count}</p>
-                {d.pct > 0 && <p>Share: {d.pct}%</p>}
-              </div>
-            )
-          }} />
-          <Bar dataKey="count" name="Count" radius={[0,3,3,0]}>
-            {data.map((entry, i) => (
-              <Cell key={i} fill={entry.label === 'Others' ? '#6b7280' : COLORS[i % COLORS.length]} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
+      <div className="space-y-4">
+        <ResponsiveContainer width="100%" height={height}>
+          <BarChart data={data} layout="vertical" margin={{ top: 5, right: 60, bottom: 5, left: 120 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#334155" horizontal={false} />
+            <XAxis type="number" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+            <YAxis type="category" dataKey="label" tick={{ fill: '#94a3b8', fontSize: 11 }} width={115} />
+            <Tooltip content={({ active, payload }) => {
+              if (!active || !payload?.length) return null
+              const d = payload[0].payload
+              return (
+                <div className="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-xs text-slate-200">
+                  <p className="font-medium">{d.fullLabel}</p>
+                  <p>Count: {d.count}</p>
+                  {d.pct > 0 && <p>Share: {d.pct}%</p>}
+                </div>
+              )
+            }} />
+            <Bar dataKey="count" name="Count" radius={[0,3,3,0]}>
+              {data.map((entry, i) => (
+                <Cell key={i} fill={entry.label === 'Others' ? '#6b7280' : COLORS[i % COLORS.length]} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+
+        {chart_data?.cumulative_pct?.length > 0 && (
+          <section>
+            <p className="text-slate-400 text-xs mb-2">Pareto Analysis — {colName}</p>
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart
+                data={paretoData}
+                margin={{ top: 5, right: 25, bottom: 40, left: 10 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 10 }} angle={-25} textAnchor="end" interval={0} />
+                <YAxis yAxisId="left" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                <Tooltip content={<CustomTooltip />} />
+                <Legend />
+                <Bar yAxisId="left" dataKey="count" name="Count" fill="#3b82f6" radius={[2, 2, 0, 0]} />
+                <Line yAxisId="right" type="monotone" dataKey="cumulativePct" name="Cumulative %" stroke="#f59e0b" strokeWidth={2} dot={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </section>
+        )}
+      </div>
     )
   }
 
@@ -198,22 +265,58 @@ export default function ChartRenderer({ colName, colData }) {
     const data = (chart_data.labels || []).map((label, i) => ({
       label: String(label), count: chart_data.counts?.[i] ?? 0
     }))
+    const dateBreakdown = [
+      { title: 'By Year', payload: chart_data?.year_counts },
+      { title: 'By Month', payload: chart_data?.month_counts },
+      { title: 'By Weekday', payload: chart_data?.weekday_counts },
+      ...(chart_data?.hour_counts ? [{ title: 'By Hour of Day', payload: chart_data.hour_counts }] : [])
+    ].filter((item) => item?.payload?.labels?.length > 0)
+
     return (
-      <ResponsiveContainer width="100%" height={260}>
-        <AreaChart data={data} margin={{ top: 5, right: 10, bottom: 40, left: 10 }}>
-          <defs>
-            <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-              <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-          <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 9 }} angle={-35} textAnchor="end" interval="preserveStartEnd" />
-          <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
-          <Tooltip content={<CustomTooltip />} />
-          <Area type="monotone" dataKey="count" name="Records" stroke="#10b981" fill="url(#areaGrad)" strokeWidth={2} dot={false} />
-        </AreaChart>
-      </ResponsiveContainer>
+      <div className="space-y-4">
+        <ResponsiveContainer width="100%" height={260}>
+          <AreaChart data={data} margin={{ top: 5, right: 10, bottom: 40, left: 10 }}>
+            <defs>
+              <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+            <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 9 }} angle={-35} textAnchor="end" interval="preserveStartEnd" />
+            <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
+            <Tooltip content={<CustomTooltip />} />
+            <Area type="monotone" dataKey="count" name="Records" stroke="#10b981" fill="url(#areaGrad)" strokeWidth={2} dot={false} />
+          </AreaChart>
+        </ResponsiveContainer>
+
+        {dateBreakdown.length > 0 && (
+          <section>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {dateBreakdown.map(({ title, payload }) => (
+                <div key={title} className="bg-slate-800/60 rounded-lg p-3 border border-slate-700">
+                  <p className="text-slate-300 text-xs mb-2">{title}</p>
+                  <ResponsiveContainer width="100%" height={180}>
+                    <BarChart
+                      data={(payload.labels || []).map((label, i) => ({
+                        label: String(label),
+                        count: Number(payload.counts?.[i] ?? 0)
+                      }))}
+                      margin={{ top: 5, right: 8, bottom: 20, left: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                      <XAxis dataKey="label" tick={{ fill: '#94a3b8', fontSize: 9 }} interval="preserveStartEnd" />
+                      <YAxis tick={{ fill: '#94a3b8', fontSize: 9 }} />
+                      <Tooltip content={<CustomTooltip />} />
+                      <Bar dataKey="count" fill="#3b82f6" radius={[2, 2, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
     )
   }
 

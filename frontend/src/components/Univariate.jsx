@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Info } from 'lucide-react';
 import ChartRenderer from './charts/ChartRenderer';
@@ -12,7 +12,7 @@ const Univariate = ({ edaData }) => {
   // Check for error or empty data
   if (!univariateData || univariateData.error) {
     return (
-      <div className="flex items-center justify-center h-full">
+      <div className="p-6 min-h-full flex items-center justify-center">
         <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
           <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
           <h3 className="text-xl font-bold text-yellow-800 mb-2">
@@ -39,9 +39,9 @@ const Univariate = ({ edaData }) => {
     overviewColumns.forEach((col) => {
       const type = col.classified_type;
       const univariateInfo = univariateData[col.name];
-      
+
       if (univariateInfo && !univariateInfo.error) {
-        if (type === 'continuous_numeric' || type === 'discrete_numeric') {
+        if (type === 'continuous_numeric' || type === 'discrete_numeric' || type === 'binary_numeric') {
           groups.numeric.push({ ...col, data: univariateInfo });
         } else if (type === 'categorical') {
           groups.categorical.push({ ...col, data: univariateInfo });
@@ -77,6 +77,7 @@ const Univariate = ({ edaData }) => {
     const colorMap = {
       continuous_numeric: 'bg-green-100 text-green-800',
       discrete_numeric: 'bg-green-100 text-green-800',
+      binary_numeric: 'bg-green-100 text-green-800',
       categorical: 'bg-blue-100 text-blue-800',
       boolean: 'bg-blue-100 text-blue-800',
       datetime: 'bg-purple-100 text-purple-800',
@@ -87,13 +88,25 @@ const Univariate = ({ edaData }) => {
     return colorMap[type] || colorMap.unknown;
   };
 
+  const formatNumber = (value, digits = 3) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    return n.toFixed(digits);
+  };
+
+  const formatInt = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '0';
+    return n.toLocaleString();
+  };
+
   const renderColumnList = () => {
     const sections = [
-      { title: 'Numeric Columns', columns: groupedColumns.numeric, icon: '  \ud83d\udcca ' },
-      { title: 'Categorical Columns', columns: groupedColumns.categorical, icon: '  \ud83d\udcca ' },
-      { title: 'Boolean Columns', columns: groupedColumns.boolean, icon: '  \ud83d\udcca ' },
-      { title: 'Datetime Columns', columns: groupedColumns.datetime, icon: '  \ud83d\udcca ' },
-      { title: 'Other Columns', columns: groupedColumns.other, icon: '  \ud83d\udcca ' },
+      { title: 'Numeric Columns', columns: groupedColumns.numeric, icon: '##' },
+      { title: 'Categorical Columns', columns: groupedColumns.categorical, icon: '##' },
+      { title: 'Boolean Columns', columns: groupedColumns.boolean, icon: '##' },
+      { title: 'Datetime Columns', columns: groupedColumns.datetime, icon: '##' },
+      { title: 'Other Columns', columns: groupedColumns.other, icon: '##' },
     ];
 
     return (
@@ -101,7 +114,7 @@ const Univariate = ({ edaData }) => {
         {sections.map((section) => (
           section.columns.length > 0 && (
             <div key={section.title}>
-              <h3 className="text-sm font-semibold text-gray-900 mb-2">
+              <h3 className="text-sm font-semibold text-slate-100 mb-2">
                 {section.icon} {section.title}
               </h3>
               <div className="space-y-1">
@@ -110,22 +123,22 @@ const Univariate = ({ edaData }) => {
                     key={col.name}
                     onClick={() => setSelectedColumn(col)}
                     className={`
-                      w-full text-left p-2 rounded-lg transition-colors duration-200
+                      w-full text-left p-2 rounded-lg transition-colors duration-200 border
                       ${selectedColumn?.name === col.name
                         ? 'bg-blue-100 border-blue-300 text-blue-900'
-                        : 'hover:bg-gray-100 text-gray-700'
+                        : 'border-slate-700 hover:bg-slate-700 text-slate-200'
                       }
                     `}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-sm">{col.name}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-sm truncate">{col.name}</span>
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${getTypeColor(col.classified_type)}`}>
                         {col.classified_type.replace('_', ' ')}
                       </span>
                     </div>
                     {col.missing_pct > 0 && (
-                      <div className="text-xs text-orange-600 mt-1">
-                        {col.missing_pct.toFixed(1)}% missing
+                      <div className="text-xs text-orange-400 mt-1">
+                        {Number(col.missing_pct || 0).toFixed(1)}% missing
                       </div>
                     )}
                   </button>
@@ -140,81 +153,54 @@ const Univariate = ({ edaData }) => {
 
   const renderContinuousNumeric = (column) => {
     const stats = column.data.stats || {};
-    
+
     return (
       <div className="space-y-6">
-        {/* Stats Grid */}
-        <div className="grid grid-cols-3 gap-4">
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Mean</div>
-            <div className="text-lg font-semibold text-white">{stats.mean?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Median</div>
-            <div className="text-lg font-semibold text-white">{stats.median?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Std Dev</div>
-            <div className="text-lg font-semibold text-white">{stats.std?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Min</div>
-            <div className="text-lg font-semibold text-white">{stats.min?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Max</div>
-            <div className="text-lg font-semibold text-white">{stats.max?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">P25</div>
-            <div className="text-lg font-semibold text-white">{stats.p25?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">P75</div>
-            <div className="text-lg font-semibold text-white">{stats.p75?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Skewness</div>
-            <div className="text-lg font-semibold text-white">{stats.skewness?.toFixed(3)}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Kurtosis</div>
-            <div className="text-lg font-semibold text-white">{stats.kurtosis?.toFixed(3)}</div>
-          </div>
-        </div>
-
-        {/* Additional Stats */}
-        {stats.normality && (
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <h4 className="text-white font-semibold mb-2">Normality Test</h4>
-            <div className="flex items-center space-x-4">
-              <span className={`px-3 py-1 rounded-full text-sm font-medium ${
-                stats.normality.is_normal
-                  ? 'bg-green-100 text-green-800'
-                  : 'bg-orange-100 text-orange-800'
-              }`}>
-                {stats.normality.is_normal ? 'Normal Distribution' : 'Not Normal'}
-              </span>
-              <span className="text-gray-400 text-sm">
-                p-value: {stats.normality.p_value?.toFixed(4)}
-              </span>
+        {stats && (
+          <section className="bg-slate-800 rounded-lg p-4 border border-slate-700">
+            <h4 className="text-white font-semibold mb-4">Statistics Table</h4>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-700">
+                <p className="text-slate-300 text-sm font-medium mb-3">Central Tendency</p>
+                <div className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Mean</span><span className="text-white font-mono">{formatNumber(stats.mean)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Median</span><span className="text-white font-mono">{formatNumber(stats.median)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Mode</span><span className="text-white font-mono">{formatNumber(stats.mode)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Trimmed Mean (5%)</span><span className="text-white font-mono">{formatNumber(stats.trimmed_mean)}</span></div>
+                </div>
+              </div>
+              <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-700">
+                <p className="text-slate-300 text-sm font-medium mb-3">Spread & Shape</p>
+                <div className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Std Dev</span><span className="text-white font-mono">{formatNumber(stats.std)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Variance</span><span className="text-white font-mono">{formatNumber(stats.variance)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">IQR</span><span className="text-white font-mono">{formatNumber(stats.iqr)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Skewness</span><span className="text-white font-mono">{formatNumber(stats.skewness)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">Kurtosis</span><span className="text-white font-mono">{formatNumber(stats.kurtosis)}</span></div>
+                  <div className="flex items-center justify-between"><span className="text-slate-400">CV</span><span className="text-white font-mono">{formatNumber(stats.cv)}</span></div>
+                </div>
+              </div>
             </div>
-          </div>
+
+            <div className="mt-4">
+              <p className="text-slate-300 text-sm font-medium mb-2">Percentile Profile</p>
+              <div className="bg-slate-900 rounded h-3 overflow-hidden flex border border-slate-700">
+                <div className="bg-blue-900/60" style={{ width: '25%' }} />
+                <div className="bg-blue-700/70" style={{ width: '25%' }} />
+                <div className="bg-cyan-500/80" style={{ width: '25%' }} />
+                <div className="bg-emerald-500/70" style={{ width: '25%' }} />
+              </div>
+              <div className="grid grid-cols-5 gap-2 mt-2 text-xs text-slate-400">
+                <div>P5: <span className="text-slate-200 font-mono">{formatNumber(stats.p05)}</span></div>
+                <div>P25: <span className="text-slate-200 font-mono">{formatNumber(stats.p25)}</span></div>
+                <div>P50: <span className="text-slate-200 font-mono">{formatNumber(stats.median)}</span></div>
+                <div>P75: <span className="text-slate-200 font-mono">{formatNumber(stats.p75)}</span></div>
+                <div>P95: <span className="text-slate-200 font-mono">{formatNumber(stats.p95)}</span></div>
+              </div>
+            </div>
+          </section>
         )}
 
-        {/* Outlier Info */}
-        {stats.iqr_outlier_count !== undefined && (
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <h4 className="text-white font-semibold mb-2">IQR Outlier Detection</h4>
-            <div className="text-gray-300">
-              <div>Outliers: {stats.iqr_outlier_count}</div>
-              <div>Lower Fence: {stats.iqr_lower_fence?.toFixed(3)}</div>
-              <div>Upper Fence: {stats.iqr_upper_fence?.toFixed(3)}</div>
-            </div>
-          </div>
-        )}
-
-        {/* Chart */}
         <ErrorBoundary>
           <ChartRenderer colName={column.name} colData={column.data} />
         </ErrorBoundary>
@@ -224,34 +210,49 @@ const Univariate = ({ edaData }) => {
 
   const renderCategorical = (column) => {
     const stats = column.data.stats || {};
-    
+    const uniqueCount = Number(stats.unique_count) || 0;
+    const entropy = Number(stats.entropy);
+    const maxEntropy = uniqueCount > 1 ? Math.log(uniqueCount) : 0;
+    const entropyHint = !Number.isFinite(entropy)
+      ? 'Entropy unavailable'
+      : entropy < 0.25 * maxEntropy
+        ? 'Highly concentrated - one value dominates'
+        : entropy > 0.75 * maxEntropy
+          ? 'Well distributed - values are balanced'
+          : 'Moderately distributed';
+
     return (
       <div className="space-y-6">
-        {/* Stats */}
-        <div className="grid grid-cols-3 gap-4">
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Mode</div>
-            <div className="text-lg font-semibold text-white">{stats.mode || 'N/A'}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Unique Count</div>
-            <div className="text-lg font-semibold text-white">{stats.unique_count || 0}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Mode %</div>
-            <div className="text-lg font-semibold text-white">{stats.mode_pct?.toFixed(1)}%</div>
-          </div>
-        </div>
-
-        {/* Balance Assessment */}
-        {stats.balance_assessment && (
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <h4 className="text-white font-semibold mb-2">Balance Assessment</h4>
-            <div className="text-gray-300">{stats.balance_assessment}</div>
-          </div>
+        {stats && (
+          <section className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+            <h4 className="text-white font-semibold mb-3">Categorical Summary</h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
+                <p className="text-slate-400">Total categories count</p>
+                <p className="text-white font-semibold">{stats.unique_count ?? 0}</p>
+              </div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
+                <p className="text-slate-400">Top category</p>
+                <p className="text-white font-semibold">{stats.mode || 'N/A'}</p>
+                <p className="text-slate-300">{formatNumber(stats.mode_pct, 1)}%</p>
+              </div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
+                <p className="text-slate-400">Least common category</p>
+                <p className="text-white font-semibold">{stats.least_common || 'N/A'}</p>
+              </div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700 md:col-span-2">
+                <p className="text-slate-400">Shannon Entropy</p>
+                <p className="text-white font-semibold">{formatNumber(stats.entropy)}</p>
+                <p className="text-slate-300 mt-1">{entropyHint}</p>
+              </div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700">
+                <p className="text-slate-400">Imbalance ratio</p>
+                <p className="text-white font-semibold">{formatNumber(stats.imbalance_ratio)}</p>
+              </div>
+            </div>
+          </section>
         )}
 
-        {/* Chart */}
         <ErrorBoundary>
           <ChartRenderer colName={column.name} colData={column.data} />
         </ErrorBoundary>
@@ -261,24 +262,24 @@ const Univariate = ({ edaData }) => {
 
   const renderBoolean = (column) => {
     const stats = column.data.stats || {};
-    
+
     return (
       <div className="space-y-6">
-        {/* Stats */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">True Count</div>
-            <div className="text-lg font-semibold text-white">{stats.true_count || 0}</div>
-            <div className="text-sm text-gray-400">{stats.true_pct?.toFixed(1)}%</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">False Count</div>
-            <div className="text-lg font-semibold text-white">{stats.false_count || 0}</div>
-            <div className="text-sm text-gray-400">{(100 - stats.true_pct)?.toFixed(1)}%</div>
-          </div>
-        </div>
+        {stats && (
+          <section className="grid grid-cols-2 gap-4">
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+              <div className="text-sm text-gray-400">True Count</div>
+              <div className="text-lg font-semibold text-white">{stats.true_count || 0}</div>
+              <div className="text-sm text-gray-400">{formatNumber(stats.true_pct, 1)}%</div>
+            </div>
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+              <div className="text-sm text-gray-400">False Count</div>
+              <div className="text-lg font-semibold text-white">{stats.false_count || 0}</div>
+              <div className="text-sm text-gray-400">{formatNumber(100 - (Number(stats.true_pct) || 0), 1)}%</div>
+            </div>
+          </section>
+        )}
 
-        {/* Chart */}
         <ErrorBoundary>
           <ChartRenderer colName={column.name} colData={column.data} />
         </ErrorBoundary>
@@ -288,44 +289,30 @@ const Univariate = ({ edaData }) => {
 
   const renderDatetime = (column) => {
     const stats = column.data.stats || {};
-    
+
     return (
       <div className="space-y-6">
-        {/* Stats */}
-        <div className="grid grid-cols-4 gap-4">
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Min Date</div>
-            <div className="text-lg font-semibold text-white">{stats.min?.split('T')[0] || stats.min_date?.split('T')[0]}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Max Date</div>
-            <div className="text-lg font-semibold text-white">{stats.max?.split('T')[0] || stats.max_date?.split('T')[0]}</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Range</div>
-            <div className="text-lg font-semibold text-white">{stats.range_days} days</div>
-          </div>
-          <div className="bg-slate-800 p-4 rounded-lg">
-            <div className="text-sm text-gray-400">Most Common Year</div>
-            <div className="text-lg font-semibold text-white">{stats.most_common_year}</div>
-          </div>
-        </div>
-
-        {/* Additional Stats */}
-        {stats.most_common_month && (
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-slate-800 p-4 rounded-lg">
-              <div className="text-sm text-gray-400">Most Common Month</div>
-              <div className="text-lg font-semibold text-white">{stats.most_common_month}</div>
+        {stats && (
+          <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+              <div className="text-sm text-gray-400">Min Date</div>
+              <div className="text-lg font-semibold text-white">{stats.min?.split('T')[0] || stats.min_date?.split('T')[0]}</div>
             </div>
-            <div className="bg-slate-800 p-4 rounded-lg">
-              <div className="text-sm text-gray-400">Most Common Weekday</div>
-              <div className="text-lg font-semibold text-white">{stats.most_common_weekday}</div>
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+              <div className="text-sm text-gray-400">Max Date</div>
+              <div className="text-lg font-semibold text-white">{stats.max?.split('T')[0] || stats.max_date?.split('T')[0]}</div>
             </div>
-          </div>
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+              <div className="text-sm text-gray-400">Range</div>
+              <div className="text-lg font-semibold text-white">{stats.range_days} days</div>
+            </div>
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+              <div className="text-sm text-gray-400">Most Common Year</div>
+              <div className="text-lg font-semibold text-white">{stats.most_common_year}</div>
+            </div>
+          </section>
         )}
 
-        {/* Chart */}
         <ErrorBoundary>
           <ChartRenderer colName={column.name} colData={column.data} />
         </ErrorBoundary>
@@ -336,21 +323,19 @@ const Univariate = ({ edaData }) => {
   const renderOther = (column) => {
     return (
       <div className="space-y-6">
-        {/* Stats */}
-        {column.data.stats && (
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-slate-800 p-4 rounded-lg">
+        {column.data?.stats && (
+          <section className="grid grid-cols-2 gap-4">
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
               <div className="text-sm text-gray-400">Unique Count</div>
               <div className="text-lg font-semibold text-white">{column.data.stats.unique_count || 0}</div>
             </div>
-            <div className="bg-slate-800 p-4 rounded-lg">
+            <div className="bg-slate-800 p-4 rounded-lg border border-slate-700">
               <div className="text-sm text-gray-400">Uniqueness Ratio</div>
-              <div className="text-lg font-semibold text-white">{column.data.stats.uniqueness_ratio?.toFixed(3) || 0}</div>
+              <div className="text-lg font-semibold text-white">{formatNumber(column.data.stats.uniqueness_ratio)}</div>
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Chart */}
         <ErrorBoundary>
           <ChartRenderer colName={column.name} colData={column.data} />
         </ErrorBoundary>
@@ -363,7 +348,7 @@ const Univariate = ({ edaData }) => {
       return (
         <div className="flex items-center justify-center h-full">
           <div className="text-gray-500 text-center">
-            <div className="text-6xl mb-4">  \ud83d\udcca </div>
+            <div className="text-6xl mb-4">##</div>
             <p>Select a column to view its analysis</p>
           </div>
         </div>
@@ -372,15 +357,32 @@ const Univariate = ({ edaData }) => {
 
     const type = selectedColumn.classified_type;
     const colData = univariateData[selectedColumn.name] || {};
-    
+    const stats = colData.stats || {};
+    const totalRows = Number(colData.total_count ?? edaData?.overview?.shape?.[0] ?? 0);
+    const nonNullCount = Number(colData.non_null_count ?? totalRows - (colData.null_count || 0));
+    const nullCount = Number(colData.null_count ?? 0);
+    const nullPct = Number(colData.null_pct ?? selectedColumn.missing_pct ?? 0);
+    const uniqueCount = Number(selectedColumn.unique_count ?? stats.unique_count ?? 0);
+    const modeValue = stats.mode ?? 'N/A';
+    const approxMemoryKB = ((uniqueCount * 8) / 1024).toFixed(2);
+
     return (
       <div className="space-y-6">
-        <div className="bg-slate-800 p-4 rounded-lg">
-          <h3 className="text-xl font-bold text-white mb-2">{selectedColumn.name}</h3>
-          <span className={`px-3 py-1 rounded-full text-sm font-medium ${getTypeColor(type)}`}>
-            {type.replace('_', ' ')}
-          </span>
-        </div>
+        {colData && (
+          <section className="bg-slate-800 p-4 rounded-lg border border-slate-700">
+            <h3 className="text-xl font-bold text-white mb-3">{selectedColumn.name}</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Data Type</p><p className="text-white font-semibold truncate">{selectedColumn.dtype || 'unknown'}</p></div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Classified As</p><span className={`px-2 py-1 text-xs font-medium rounded-full ${getTypeColor(type)}`}>{type.replace('_', ' ')}</span></div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Total Rows</p><p className="text-white font-semibold">{formatInt(totalRows)}</p></div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Non-Null Count</p><p className="text-white font-semibold">{formatInt(nonNullCount)}</p></div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Null Count + Null %</p><p className="text-white font-semibold">{formatInt(nullCount)} ({formatNumber(nullPct, 1)}%)</p></div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Unique Values</p><p className="text-white font-semibold">{formatInt(uniqueCount)}</p></div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Most Common Value</p><p className="text-white font-semibold truncate">{String(modeValue)}</p></div>
+              <div className="bg-slate-900/50 rounded p-3 border border-slate-700"><p className="text-slate-400">Memory Usage (approx)</p><p className="text-white font-semibold">{approxMemoryKB} KB</p></div>
+            </div>
+          </section>
+        )}
 
         {type === 'continuous_numeric' && renderContinuousNumeric({ ...selectedColumn, data: colData })}
         {type === 'discrete_numeric' && renderContinuousNumeric({ ...selectedColumn, data: colData })}
@@ -389,22 +391,24 @@ const Univariate = ({ edaData }) => {
         {type === 'boolean' && renderBoolean({ ...selectedColumn, data: colData })}
         {type === 'datetime' && renderDatetime({ ...selectedColumn, data: colData })}
         {(type === 'high_cardinality' || type === 'free_text') && renderOther({ ...selectedColumn, data: colData })}
-        {type === 'constant' && <div className="bg-slate-800 p-6 rounded-lg text-center text-gray-400">Constant column — all values are identical</div>}
+        {type === 'constant' && <div className="bg-slate-800 p-6 rounded-lg text-center text-gray-400 border border-slate-700">Constant column - all values are identical</div>}
       </div>
     );
   };
 
   return (
-    <div className="flex h-full bg-slate-900">
-      {/* Left Panel - Column List */}
-      <div className="w-1/3 border-r border-slate-700 overflow-y-auto p-4">
-        <h2 className="text-lg font-semibold text-white mb-4">Columns</h2>
-        {renderColumnList()}
-      </div>
+    <div className="p-6 min-h-full">
+      <div className="flex h-[calc(100vh-10rem)] bg-slate-900 rounded-lg border border-slate-700 overflow-hidden">
+        {/* Left Panel - Column List */}
+        <div className="w-1/3 border-r border-slate-700 overflow-y-auto p-4">
+          <h2 className="text-lg font-semibold text-white mb-4">Columns</h2>
+          {renderColumnList()}
+        </div>
 
-      {/* Right Panel - Analysis */}
-      <div className="w-2/3 overflow-y-auto p-4">
-        {renderRightPanel()}
+        {/* Right Panel - Analysis */}
+        <div className="w-2/3 overflow-y-auto p-4">
+          {renderRightPanel()}
+        </div>
       </div>
     </div>
   );

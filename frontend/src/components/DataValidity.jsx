@@ -7,15 +7,17 @@ const DataValidity = ({ edaData }) => {
   
   if (!validityData) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
-          <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-yellow-800 mb-2">
-            Data Validity Analysis Unavailable
-          </h3>
-          <p className="text-yellow-700">
-            No data validity analysis available. Please upload a dataset to see data quality checks.
-          </p>
+      <div className="p-6 min-h-full">
+        <div className="flex items-center justify-center min-h-full">
+          <div className="text-center bg-yellow-50 border border-yellow-200 rounded-lg p-8 max-w-md">
+            <Info className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
+            <h3 className="text-xl font-bold text-yellow-800 mb-2">
+              Data Validity Analysis Unavailable
+            </h3>
+            <p className="text-yellow-700">
+              No data validity analysis available. Please upload a dataset to see data quality checks.
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -111,7 +113,7 @@ const DataValidity = ({ edaData }) => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="p-6 min-h-full space-y-6">
       {/* Quality Score */}
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}

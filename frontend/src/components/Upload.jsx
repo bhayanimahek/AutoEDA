@@ -86,7 +86,7 @@ const UploadComponent = ({ onFileUpload }) => {
                 </p>
               </div>
               <div className="text-gray-500 text-xs">
-                Accepted formats: CSV, XLSX, XLS, JSON, Parquet
+                Accepted formats: CSV, XLSX, XLS
               </div>
             </div>
           </div>

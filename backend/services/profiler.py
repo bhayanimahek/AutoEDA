@@ -159,7 +159,9 @@ def profile_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             "memory_mb": float(memory_mb),
             "total_missing": int(total_missing),
             "total_missing_pct": float(total_missing_pct),
-            "columns": column_profiles
+            "columns": column_profiles,
+            "sample_rows": df.head(5).fillna("").astype(str).to_dict(orient="records"),
+            "column_names": df.columns.tolist()
         }
         
         return make_json_serializable(profile)
@@ -173,5 +175,7 @@ def profile_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             "total_missing": 0,
             "total_missing_pct": 0.0,
             "columns": [],
+            "sample_rows": [],
+            "column_names": [],
             "error": str(e)
         }

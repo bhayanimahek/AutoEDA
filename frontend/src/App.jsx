@@ -169,7 +169,7 @@ function App() {
       missing: <ErrorBoundary><MissingValues edaData={edaData} /></ErrorBoundary>,
       validity: <ErrorBoundary><DataValidity edaData={edaData} /></ErrorBoundary>,
       univariate: <ErrorBoundary><Univariate edaData={edaData} /></ErrorBoundary>,
-      multivariate: <ErrorBoundary><Multivariate data={edaData?.correlations} /></ErrorBoundary>,
+      multivariate: <ErrorBoundary><Multivariate data={edaData?.correlations} targetCol={edaData?.target?.suggested_target} /></ErrorBoundary>,
       outliers: <ErrorBoundary><Outliers edaData={edaData} /></ErrorBoundary>,
       insights: <ErrorBoundary><Insights edaData={edaData} /></ErrorBoundary>,
       chat: <ErrorBoundary><AIChat edaData={edaData} /></ErrorBoundary>,
@@ -183,7 +183,7 @@ function App() {
   const showProgressScreen = jobStatus === 'uploading' || jobStatus === 'running';
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-slate-900">
+    <div className="flex h-screen overflow-hidden bg-slate-900">
       <Toaster position="top-right" />
 
       {showUploadScreen ? (
@@ -275,19 +275,21 @@ function App() {
           </div>
         </div>
       ) : (
-        <div className="flex h-screen">
+        <div className="flex h-screen w-full">
           {/* Show sidebar as soon as overview is loaded */}
           {loadedSections.includes('overview') && (
-            <Sidebar
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              edaData={edaData}
-              setEdaData={setEdaData}
-              loadedSections={loadedSections}
-            />
+            <div className="w-64 h-screen overflow-y-auto flex-shrink-0">
+              <Sidebar
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                edaData={edaData}
+                setEdaData={setEdaData}
+                loadedSections={loadedSections}
+              />
+            </div>
           )}
-          <div className="flex-1 overflow-auto">
-            <div className="p-6">
+          <div className="flex-1 overflow-y-auto h-screen">
+            <div>
               {renderActiveTab()}
             </div>
           </div>

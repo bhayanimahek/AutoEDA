@@ -17,6 +17,7 @@ def compute_correlations(df: pd.DataFrame, col_profiles: List[Dict] = None) -> D
             "top_pairs": [],
             "scatter_matrix": {},
             "numeric_heatmap": {},
+            "feature_vs_target": {},
             "method_used": []
         }
 
@@ -103,7 +104,7 @@ def compute_correlations(df: pd.DataFrame, col_profiles: List[Dict] = None) -> D
             "phik": {"error": str(e)},
             "pearson": {}, "spearman": {}, "cramers_v": {},
             "top_pairs": [], "scatter_matrix": {},
-            "numeric_heatmap": {}, "method_used": []
+            "numeric_heatmap": {}, "feature_vs_target": {}, "method_used": []
         }
 
 
@@ -159,3 +160,72 @@ def _get_top_pairs_from_matrix(corr_matrix: pd.DataFrame, columns: List[str]) ->
             })
     pairs.sort(key=lambda x: x["abs_correlation"], reverse=True)
     return pairs[:15]
+
+
+def compute_feature_vs_target(df: pd.DataFrame, col_profiles: List[Dict], target_col: str) -> Dict[str, Any]:
+    """For each feature, compute its distribution split by target classes."""
+    if not target_col or target_col not in df.columns:
+        return {}
+
+    target = df[target_col]
+    target_classes = target.dropna().unique()
+
+    # Only do this for classification (<=10 unique target values)
+    if len(target_classes) > 10:
+        return {}
+
+    result: Dict[str, Any] = {}
+    target_class_labels = [str(cls) for cls in target_classes]
+
+    for col_info in col_profiles:
+        col = col_info.get("name")
+        if col == target_col or col not in df.columns:
+            continue
+
+        ctype = col_info.get("classified_type")
+
+        try:
+            if ctype == "continuous_numeric":
+                # Distribution per class
+                class_data = {}
+                for cls in target_classes:
+                    mask = target == cls
+                    vals = pd.to_numeric(df.loc[mask, col], errors="coerce").dropna()
+                    if len(vals) < 5:
+                        continue
+                    counts, edges = np.histogram(vals, bins=20)
+                    centers = [(edges[i] + edges[i + 1]) / 2 for i in range(len(counts))]
+                    class_data[str(cls)] = {
+                        "bin_centers": [round(float(x), 3) for x in centers],
+                        "counts": [int(x) for x in counts],
+                        "mean": round(float(vals.mean()), 3),
+                        "median": round(float(vals.median()), 3)
+                    }
+                if class_data:
+                    result[col] = {"type": "numeric_by_class", "classes": class_data}
+
+            elif ctype in ["categorical", "discrete_numeric"]:
+                # Stacked bar: value counts per class
+                crosstab = pd.crosstab(df[col].astype(str), target.astype(str))
+                top_vals = df[col].astype(str).value_counts().head(10).index.tolist()
+                crosstab = crosstab.loc[crosstab.index.isin(top_vals)]
+
+                classes_payload = {}
+                for class_label in target_class_labels:
+                    if class_label in crosstab.columns:
+                        classes_payload[class_label] = [int(v) for v in crosstab[class_label].tolist()]
+
+                if not classes_payload:
+                    for c in crosstab.columns:
+                        classes_payload[str(c)] = [int(v) for v in crosstab[c].tolist()]
+
+                if len(crosstab.index) > 0 and classes_payload:
+                    result[col] = {
+                        "type": "categorical_by_class",
+                        "index": crosstab.index.tolist(),
+                        "classes": classes_payload
+                    }
+        except Exception:
+            pass
+
+    return result

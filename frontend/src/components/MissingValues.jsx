@@ -14,28 +14,34 @@ import { CheckCircle, AlertTriangle } from 'lucide-react';
 
 const MissingValues = ({ edaData }) => {
   const missing = edaData?.missing || {};
+  const overviewColumns = edaData?.overview?.columns || [];
+  const [expandedRows, setExpandedRows] = React.useState({});
+  const [copiedColumn, setCopiedColumn] = React.useState(null);
 
   const totalMissingCells = Number(missing.total_missing_cells) || 0;
   const totalMissingPct = Number(missing.total_missing_pct) || 0;
+  const totalRows = Number(edaData?.overview?.shape?.[0]) || 0;
 
   // Check if no missing values
   if (totalMissingCells === 0) {
     return (
-      <div className="flex items-center justify-center min-h-full bg-slate-900">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="bg-green-50 border-2 border-green-200 rounded-lg p-8 text-center max-w-md"
-        >
-          <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-          <h3 className="text-xl font-bold text-green-800 mb-2">
-            No Missing Values Found
-          </h3>
-          <p className="text-green-700">
-            This dataset has complete data with no missing values.
-          </p>
-        </motion.div>
+      <div className="p-6 min-h-full bg-slate-900">
+        <div className="flex items-center justify-center min-h-full">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="bg-green-50 border-2 border-green-200 rounded-lg p-8 text-center max-w-md"
+          >
+            <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
+            <h3 className="text-xl font-bold text-green-800 mb-2">
+              No Missing Values Found
+            </h3>
+            <p className="text-green-700">
+              This dataset has complete data with no missing values.
+            </p>
+          </motion.div>
+        </div>
       </div>
     );
   }
@@ -44,16 +50,20 @@ const MissingValues = ({ edaData }) => {
   const perColumnData = useMemo(() => {
     if (!missing.per_column || typeof missing.per_column !== 'object') return [];
 
+    const typeMap = Object.fromEntries(overviewColumns.map((col) => [col.name, col.classified_type]));
+
     return Object.entries(missing.per_column)
       .map(([colName, colData]) => ({
         name: colName,
         shortName: colName.length > 18 ? `${colName.slice(0, 18)}...` : colName,
         count: Number(colData?.count) || 0,
         pct: Number(colData?.pct) || 0,
+        type: colData?.classified_type || typeMap[colName] || 'unknown',
         recommendation: colData?.recommendation || 'Review manually',
+        mcarHint: colData?.mcar_hint || 'cannot_determine',
       }))
       .sort((a, b) => b.pct - a.pct);
-  }, [missing.per_column]);
+  }, [missing.per_column, overviewColumns]);
 
   const topPerColumnData = perColumnData.slice(0, 25);
 
@@ -106,8 +116,56 @@ const MissingValues = ({ edaData }) => {
     return 'bg-blue-100 text-blue-800';
   };
 
+  const getRowBackground = (pct) => {
+    if (pct > 40) return 'bg-red-950/20 border-red-700/30';
+    if (pct > 20) return 'bg-amber-950/20 border-amber-700/30';
+    if (pct > 5) return 'bg-yellow-950/20 border-yellow-700/30';
+    return 'bg-slate-800 border-slate-700';
+  };
+
+  const getPatternSentence = (col) => {
+    const missingCount = Number(col.count) || 0;
+    const missingPct = Number(col.pct) || 0;
+    const hint = String(col.mcarHint || '').toLowerCase();
+
+    let patternText = 'Distribution suggests a potentially random pattern.';
+    if (hint.includes('mar')) {
+      patternText = 'Distribution suggests MAR pattern — missingness may correlate with other features.';
+    } else if (hint.includes('mcar')) {
+      patternText = 'Distribution suggests MCAR pattern — missingness appears largely random.';
+    } else if (hint.includes('cannot')) {
+      patternText = 'Missingness mechanism is unclear from available signals.';
+    }
+
+    return `${col.name} has ${missingCount.toLocaleString()} missing values (${missingPct.toFixed(1)}%). ${patternText}`;
+  };
+
+  const getFixCode = (col) => {
+    const rec = String(col.recommendation || '').toLowerCase();
+    const type = String(col.type || '').toLowerCase();
+
+    if (rec.includes('drop')) {
+      return `df.drop(columns=['${col.name}'], inplace=True)`;
+    }
+    if (rec.includes('mode') || ['categorical', 'boolean', 'discrete_numeric', 'binary_numeric'].includes(type)) {
+      return `df['${col.name}'].fillna(df['${col.name}'].mode()[0], inplace=True)`;
+    }
+    return `df['${col.name}'].fillna(df['${col.name}'].median(), inplace=True)`;
+  };
+
+  const handleCopyFixCode = async (col) => {
+    const code = getFixCode(col);
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedColumn(col.name);
+      setTimeout(() => setCopiedColumn(null), 1500);
+    } catch {
+      // no-op fallback
+    }
+  };
+
   return (
-    <div className="space-y-6 p-6 bg-slate-900 min-h-full">
+    <div className="p-6 min-h-full space-y-6 bg-slate-900">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -207,52 +265,75 @@ const MissingValues = ({ edaData }) => {
           </div>
         )}
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-700">
-            <thead className="bg-slate-700">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">
-                  Column
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">
-                  Missing Count
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">
-                  Missing %
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">
-                  Recommendation
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-slate-800 divide-y divide-slate-700">
-              {perColumnData.map((col, index) => (
-                <tr key={index} className="hover:bg-slate-700">
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">
-                    {col.name}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-300">
-                    {col.count.toLocaleString()}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
-                    <span className={`font-mono ${
-                      col.pct > 20 ? 'text-red-400' :
-                      col.pct > 5 ? 'text-yellow-400' :
-                      'text-green-400'
-                    }`}>
-                      {col.pct.toFixed(1)}%
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
-                    <span className={`px-2 py-1 text-xs font-medium rounded-full ${getRecommendationColor(col.recommendation)}`}>
-                      {col.recommendation}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-2">
+          <div className="grid grid-cols-12 gap-2 px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <div className="col-span-3">Column</div>
+            <div className="col-span-2">Missing Count</div>
+            <div className="col-span-3">Missing %</div>
+            <div className="col-span-2">Type</div>
+            <div className="col-span-2">Recommendation</div>
+          </div>
+
+          {perColumnData.map((col) => {
+            const isExpanded = Boolean(expandedRows[col.name]);
+            const presentPct = Math.max(0, 100 - col.pct);
+            return (
+              <div key={col.name} className={`rounded-lg border ${getRowBackground(col.pct)}`}>
+                <button
+                  type="button"
+                  onClick={() => setExpandedRows((prev) => ({ ...prev, [col.name]: !prev[col.name] }))}
+                  className="w-full text-left px-3 py-3 hover:bg-slate-700/30 transition-colors"
+                >
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    <div className="col-span-3 text-sm text-slate-200 font-medium">{col.name}</div>
+                    <div className="col-span-2 text-sm text-slate-300">{col.count.toLocaleString()}</div>
+                    <div className="col-span-3">
+                      <div className="text-xs text-slate-300 mb-1">{col.pct.toFixed(1)}%</div>
+                      <div className="w-full h-2 bg-slate-700 rounded-full overflow-hidden">
+                        <div className="h-full bg-amber-400" style={{ width: `${Math.min(100, col.pct)}%` }} />
+                      </div>
+                    </div>
+                    <div className="col-span-2 text-xs text-slate-300 capitalize">{String(col.type || 'unknown').replace('_', ' ')}</div>
+                    <div className="col-span-2">
+                      <span className={`px-2 py-1 text-xs font-medium rounded-full ${getRecommendationColor(col.recommendation)}`}>
+                        {col.recommendation}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+
+                {isExpanded && (
+                  <div className="px-3 pb-3 space-y-3 border-t border-slate-700/60">
+                    <p className="text-sm text-slate-200 pt-3">{getPatternSentence(col)}</p>
+                    <p className="text-xs text-slate-400">MCAR hint: {col.mcarHint}</p>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs text-slate-300">
+                        <span>Present: {presentPct.toFixed(1)}% ({Math.max(0, totalRows - col.count).toLocaleString()})</span>
+                        <span>Missing: {col.pct.toFixed(1)}% ({col.count.toLocaleString()})</span>
+                      </div>
+                      <div className="w-full h-3 bg-slate-700 rounded-full overflow-hidden flex">
+                        <div className="bg-emerald-500" style={{ width: `${Math.min(100, presentPct)}%` }} />
+                        <div className="bg-red-500" style={{ width: `${Math.min(100, col.pct)}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-xs text-slate-300">{col.recommendation}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyFixCode(col)}
+                        className="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs"
+                      >
+                        Copy Fix Code
+                      </button>
+                      {copiedColumn === col.name && <span className="text-xs text-emerald-400">Copied</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </motion.div>
 

@@ -56,6 +56,7 @@ def run_eda(job_id: str, filename: str, contents: bytes):
             JOB_STORE[job_id]["progress"] = 15
         
         # Step 3: Detect target variable (progress=20)
+        target_info = {}
         try:
             target_info = target_detector.detect_target(df, overview["columns"])
             JOB_STORE[job_id]["sections"]["target"] = make_json_serializable(target_info)
@@ -66,7 +67,7 @@ def run_eda(job_id: str, filename: str, contents: bytes):
         
         # Step 4: Analyze missing values (progress=30)
         try:
-            missing = missing_analysis.analyze_missing(df)
+            missing = missing_analysis.analyze_missing(df, overview["columns"])
             JOB_STORE[job_id]["sections"]["missing"] = make_json_serializable(missing)
             JOB_STORE[job_id]["progress"] = 30
         except Exception as e:
@@ -84,7 +85,8 @@ def run_eda(job_id: str, filename: str, contents: bytes):
         
         # Step 5: Univariate analysis (progress=45)
         try:
-            univariate_results = univariate.analyze_univariate(df, overview["columns"])
+            suggested_target = target_info.get("suggested_target") if isinstance(target_info, dict) else None
+            univariate_results = univariate.analyze_univariate(df, overview["columns"], target_col=suggested_target)
             JOB_STORE[job_id]["sections"]["univariate"] = make_json_serializable(univariate_results)
             JOB_STORE[job_id]["progress"] = 45
         except Exception as e:
@@ -104,6 +106,10 @@ def run_eda(job_id: str, filename: str, contents: bytes):
         try:
             if len(df.columns) > 1:
                 correlations = multivariate.compute_correlations(df, overview["columns"])
+                suggested_target = target_info.get("suggested_target") if isinstance(target_info, dict) else None
+                correlations["feature_vs_target"] = multivariate.compute_feature_vs_target(
+                    df, overview["columns"], suggested_target
+                )
                 JOB_STORE[job_id]["sections"]["correlations"] = make_json_serializable(correlations)
                 JOB_STORE[job_id]["progress"] = 80
             else:
